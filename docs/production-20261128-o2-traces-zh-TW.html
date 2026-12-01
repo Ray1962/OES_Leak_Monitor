@@ -124,6 +124,7 @@ figcaption{margin-top:8px;font-size:13px;color:var(--muted);line-height:1.6;}
 <a class="l2" href="#4-現場的-oh-309-為什麼看不到">4. 現場的 OH 309 為什麼看不到</a>
 <a class="l2" href="#5-判定分級事前約定的標準">5. 判定分級（事前約定的標準）</a>
 <a class="l2" href="#6-限制">6. 限制</a>
+<a class="l2" href="#7-1126-重算">7. 11/26 重算</a>
 </nav>
 <main>
 <h1 id="1128-dv-測試裡的-o₂-痕跡只有-oh-306310-nm而且只有-dv-500-看得到">11/28 DV 測試裡的 O₂ 痕跡：只有 OH 306–310 nm，而且只有 DV 500 看得到</h1>
@@ -162,9 +163,11 @@ figcaption{margin-top:8px;font-size:13px;color:var(--muted);line-height:1.6;}
 </li>
 <li><strong>OH 能證明「含 O 的東西進來了」，分不出是 O₂ 還是空氣裡的水氣。</strong>空氣裡 O₂ 是 H₂O 的 10–20 倍， 在 C₂H₂ 這種富 H 的電漿裡 O → OH 很容易，所以 O₂ 是最可能的來源，但 OES 本身不能區分。
 </li>
-<li><strong>OH 拿來偵測比 N₂ 357 差：</strong>同一組比較，N₂ 357 是 +34 … +40 σ，OH 只有 +7.5 … +13 σ。 OH 的背景也不穩：precoat 後的記憶效應讓位置 0 → 8 衰減 8 倍（1 222 → 145），每個 DV 500 後也會拖兩三步。 所以 <strong>OH 適合當「漏的是空氣、不是 N₂ 管路」的佐證，不適合當主判。</strong>
+<li><strong>OH 拿來偵測比 N₂ 357 差：</strong>同一組比較，N₂ 357 是 +34 … +40 σ，OH 只有 +7.5 … +13 σ。 OH 的背景也不穩：precoat 後的記憶效應讓位置 0 → 8 衰減 8 倍（1 222 → 145），每個 DV 500 後也會拖三步。 所以 <strong>OH 適合當「漏的是空氣、不是 N₂ 管路」的佐證，不適合當主判。</strong>
 </li>
 <li><strong>現場那條 OH 309 / Ar（<code>R_0c991e70</code>）看不到這個訊號，會反著走。</strong>它的右背景窗壓在 N₂ 2+ 帶上， N₂ 一漲，背景就跟著漲，扣掉後反而變小。同樣的窗離線算，DV 500 是前一步的 ×0.6–0.9（§4）。
+</li>
+<li><strong>11/26 用同一套方法重算，結果一樣（§7）。</strong>DV 500 四步的 OH 是最後一個 DV 400 步的 ×2.5–3.0（+5.7 … +7.6 σ），DV 200–400 沒有反應。
 </li>
 </ol></blockquote>
 <h2 id="1-各線一覽">1. 各線一覽</h2>
@@ -345,7 +348,7 @@ figcaption{margin-top:8px;font-size:13px;color:var(--muted);line-height:1.6;}
 </tbody></table></div>
 <h2 id="6-限制">6. 限制</h2>
 <ul>
-<li>只有 11/28 一天、一台機台、一個 recipe。DV 500 的流量本身不確定（約 240 或 590 sccm，見 11/26 文件 §4.1）。
+<li>只有 11/26、11/28 兩天，同一台機台、同一個 recipe。DV 500 的流量本身不確定（約 240 或 590 sccm，見 11/26 文件 §4.1）。
 </li>
 <li>N₂ 模板取自頭幀，假設頭幀多出來的只有 N₂。模板在 305.5–308 nm 接近 0（圖 2 綠點線），代表模板裡沒有 OH，扣它不會憑空造出 OH；就算頭幀帶一點 OH，結果也只會讓 OH 被低估。
 </li>
@@ -354,6 +357,38 @@ figcaption{margin-top:8px;font-size:13px;color:var(--muted);line-height:1.6;}
 <li>OH 在 309–311 的峰位比預期偏紅約 0.6 nm（§2.1），所以定量只採用 305.6–308.0。
 </li>
 </ul>
+<h2 id="7-1126-重算">7. 11/26 重算</h2>
+<p>做法跟 11/28 完全一樣：N₂ 模板改取 11/26 自己 DV 0–200 步的頭幀，平台同樣是亮起後 15–38 s。 腳本是 <code>tools/analysis/20261126/oh_template.py</code>（<code>python3 -I</code>），讀檔和抽法都直接呼叫 <code>20261128/o2_traces.py</code>。 11/26 的 DV 時程見 <code>production-20261126-dv-test-zh-TW.md</code> §1：位置 1–3 是 DV 0，之後每個 DV 各 3 步，最後一步 DV 500 隔了 5 分鐘才做。</p>
+<div class="tablewrap"><table>
+<thead><tr><th>位置</th><th>DV</th><th>OH（counts·nm）</th><th>幀間 σ</th><th>OH / Ar ×10³</th><th>建議窗 / Ar ×10³</th><th>N₂ 357 / Ar ×10³</th><th>尾幀 OH</th></tr></thead>
+<tbody>
+<tr><td>1–3</td><td>0</td><td>1 879、665、382</td><td>491、83、41</td><td>41.8、14.2、8.1</td><td>17.4、4.9、2.1</td><td>19.3、18.5、17.7</td><td>3 681、837、359</td></tr>
+<tr><td>4–6</td><td>200</td><td>250、177、147</td><td>30、21、20</td><td>5.3、3.8、3.2</td><td>0.91、0.28、0.06</td><td>16.6、15.8、15.3</td><td>&lt; 0</td></tr>
+<tr><td>7–9</td><td>300</td><td>164、127、106</td><td>26、26、24</td><td>3.6、2.8、2.4</td><td>0.18、−0.15、−0.37</td><td>15.3、15.7、16.0</td><td>&lt; 0</td></tr>
+<tr><td>10–12</td><td>400</td><td>89、101、90</td><td>17、24、24</td><td>2.1、2.3、2.1</td><td>−0.54、−0.36、−0.49</td><td>16.2、16.3、16.2</td><td>&lt; 0</td></tr>
+<tr><td><strong>13–15</strong></td><td><strong>500</strong></td><td><strong>226、265、271</strong></td><td>17、28、30</td><td><strong>5.1、5.9、6.0</strong></td><td><strong>1.47、1.79、1.83</strong></td><td><strong>29.5、29.2、29.0</strong></td><td><strong>488、805、1 462</strong></td></tr>
+<tr><td><strong>16</strong></td><td><strong>500</strong></td><td><strong>247</strong></td><td>27</td><td><strong>5.5</strong></td><td><strong>1.61</strong></td><td><strong>28.6</strong></td><td><strong>1 611</strong></td></tr>
+</tbody></table></div>
+<p>拿最後一個 DV 400 步（位置 12）當基準：</p>
+<div class="tablewrap"><table>
+<thead><tr><th>DV 500 步</th><th>OH</th><th>建議窗 305.6–308.0</th><th>N₂ 357 / Ar</th></tr></thead>
+<tbody>
+<tr><td>13</td><td>×2.51，+5.7 σ</td><td>+6.0 σ</td><td>×1.82</td></tr>
+<tr><td>14</td><td>×2.95，+7.4 σ</td><td>+6.9 σ</td><td>×1.80</td></tr>
+<tr><td>15</td><td>×3.02，+7.6 σ</td><td>+7.1 σ</td><td>×1.79</td></tr>
+<tr><td>16</td><td>×2.75，+6.6 σ</td><td>+6.4 σ</td><td>×1.77</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>DV 500 一樣跳 ×2.5–3.0，DV 200–400 一樣沒有反應。</strong>DV 400 對 DV 300、DV 300 對 DV 200 都是負的（−1 … −2.5 σ）， 因為記憶效應還在往下降：這次測試前的 precoat 是 16:21，位置 1 的 OH 是 1 879，比 11/28 的位置 0 還高。
+</li>
+<li><strong>扣掉 N₂ 以後剩下的帶，形狀也一樣。</strong>DV 500 − DV 400 從讀數 305.75 開始上升，在 307–310 維持 +35 … +52，310.6 以後降到 +20 多。
+</li>
+<li><strong>位置 16 隔了 5 分鐘才做，仍然在同一個水準</strong>，所以 OH 是跟著漏氣，不是跟著時間。
+</li>
+<li><strong>SNR 比 11/28 低一點</strong>（+5.7 … +7.6 σ，11/28 是 +7.5 … +13 σ），N₂ 357 兩天的倍數則差不多（×1.8）。 11/26 只有 DV 400 能當基準，而 DV 400 前面那一串步還在記憶衰減，背景本身就在往下走。
+</li>
+</ul>
+<p>這也修正了 11/26 文件 §3 的判讀。那裡說 OH 309 / Ar 的 +35 % 「大半是 N₂、不是 OH」： N₂ 確實佔了大半，但扣掉 N₂ 以後還有一份真的 OH，大約是 DV 400 的 3 倍。</p>
 </main>
 </div>
 </body>
