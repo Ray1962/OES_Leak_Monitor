@@ -67,6 +67,10 @@ def short_runs():
     for f in sorted(glob.glob(os.path.join(D, "P_OES1_*.csv"))):
         if "summary" in f:
             continue
+        # 只取早上的短電漿:下午(12:00 以後)的 DEP 測試另由 dep_dv.py 分析,
+        # 16:04–16:05 那幾筆是邊調積分邊錄的 idle 電漿,沒有暗場,不能用這裡的分段
+        if os.path.basename(f)[7:17] >= "1202120000":
+            continue
         wl, t, X = load(f)
         if len(t) > 40:
             continue
