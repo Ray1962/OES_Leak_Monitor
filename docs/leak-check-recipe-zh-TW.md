@@ -202,13 +202,13 @@ GO 之後再依實測的 τ 與 σ 決定能不能縮短時間：c 的不確定�
 ```
 cd C:\Users\infor\source\repos\Ray1962\OES_Leak_Monitor
 rem 長版：擬合 τ、c₀，寫出當天的基準
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py long  C:\DualOES\202612\xx\P_OES1_xxxx.csv --out baseline.json --plot long.png
+py -3.13 tools\analysis\leak-check\leak_check_fit.py long  C:\DualOES\202612\xx\P_OES1_xxxx.csv --out baseline.json --plot long.png
 rem 短版：用當天基準判定（有校正檔就換算成 mTorr/min）
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py short C:\DualOES\202612\xx\P_OES1_yyyy.csv --baseline baseline.json --calib calib.json
+py -3.13 tools\analysis\leak-check\leak_check_fit.py short C:\DualOES\202612\xx\P_OES1_yyyy.csv --baseline baseline.json --calib calib.json
 rem DV 校正：讀計畫檔，算 k、σ_run、偵測下限
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py calib plan.csv --out calib.json
+py -3.13 tools\analysis\leak-check\leak_check_fit.py calib plan.csv --out calib.json
 rem 自我測試：合成光譜 → 錄檔格式 → long / calib / short，確認能還原已知的 τ、c 與 k
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py selftest
+py -3.13 tools\analysis\leak-check\leak_check_fit.py selftest
 ```
 
 計畫檔 `plan.csv` 放在錄檔旁邊，欄位是 `file,mode,dv,ror_mtorr_min`。第一列 `mode=long`、`dv=0` 的那筆就是基準：

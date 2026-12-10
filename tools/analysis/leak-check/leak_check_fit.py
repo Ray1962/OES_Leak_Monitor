@@ -3,10 +3,10 @@
 規範與判定方法見 docs/leak-check-recipe-zh-TW.md(§4 判定、§6 用法)。
 只需要 numpy;要畫圖再裝 matplotlib。Windows:
 
-    py -3.13 -X utf8 tools\\analysis\\leak-check\\leak_check_fit.py long  <錄檔.csv> --out baseline.json [--plot 圖.png]
-    py -3.13 -X utf8 tools\\analysis\\leak-check\\leak_check_fit.py short <錄檔.csv> --baseline baseline.json [--calib calib.json]
-    py -3.13 -X utf8 tools\\analysis\\leak-check\\leak_check_fit.py calib <計畫.csv> --out calib.json
-    py -3.13 -X utf8 tools\\analysis\\leak-check\\leak_check_fit.py selftest
+    py -3.13 tools\\analysis\\leak-check\\leak_check_fit.py long  <錄檔.csv> --out baseline.json [--plot 圖.png]
+    py -3.13 tools\\analysis\\leak-check\\leak_check_fit.py short <錄檔.csv> --baseline baseline.json [--calib calib.json]
+    py -3.13 tools\\analysis\\leak-check\\leak_check_fit.py calib <計畫.csv> --out calib.json
+    py -3.13 tools\\analysis\\leak-check\\leak_check_fit.py selftest
 
 模型(t = RF on 之後的秒數):
     y(t) = a·e^(−t/τ) + c·g(t),   g(t) = 1 − e^(−(t + t_stab)/τ_res)
@@ -446,7 +446,16 @@ def cmd_selftest(args):
     print(f"\nselftest 通過(暫存 {d})")
 
 
+def utf8_console():
+    """Windows 中文版的主控台、管線與重導預設 cp950,印不出 ₀、τ、≈ 這些字元,print 到一半就中斷。
+    一律改用 UTF-8 輸出;真正的主控台視窗本來就走 Unicode API,不受影響。"""
+    for stream in (sys.stdout, sys.stderr):
+        if (stream.encoding or "").lower().replace("-", "") != "utf8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main():
+    utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("long", "short", "calib", "selftest"):

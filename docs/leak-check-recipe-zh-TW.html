@@ -323,13 +323,13 @@ td code{white-space:nowrap;}
 <p><code>tools/analysis/leak-check/leak_check_fit.py</code> 只需要 numpy，畫圖要 matplotlib。用 Windows 的 Python：</p>
 <pre><code>cd C:\Users\infor\source\repos\Ray1962\OES_Leak_Monitor
 rem 長版：擬合 τ、c₀，寫出當天的基準
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py long  C:\DualOES\202612\xx\P_OES1_xxxx.csv --out baseline.json --plot long.png
+py -3.13 tools\analysis\leak-check\leak_check_fit.py long  C:\DualOES\202612\xx\P_OES1_xxxx.csv --out baseline.json --plot long.png
 rem 短版：用當天基準判定（有校正檔就換算成 mTorr/min）
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py short C:\DualOES\202612\xx\P_OES1_yyyy.csv --baseline baseline.json --calib calib.json
+py -3.13 tools\analysis\leak-check\leak_check_fit.py short C:\DualOES\202612\xx\P_OES1_yyyy.csv --baseline baseline.json --calib calib.json
 rem DV 校正：讀計畫檔，算 k、σ_run、偵測下限
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py calib plan.csv --out calib.json
+py -3.13 tools\analysis\leak-check\leak_check_fit.py calib plan.csv --out calib.json
 rem 自我測試：合成光譜 → 錄檔格式 → long / calib / short，確認能還原已知的 τ、c 與 k
-py -3.13 -X utf8 tools\analysis\leak-check\leak_check_fit.py selftest</code></pre>
+py -3.13 tools\analysis\leak-check\leak_check_fit.py selftest</code></pre>
 <p>計畫檔 <code>plan.csv</code> 放在錄檔旁邊，欄位是 <code>file,mode,dv,ror_mtorr_min</code>。第一列 <code>mode=long</code>、<code>dv=0</code> 的那筆就是基準：</p>
 <pre><code>file,mode,dv,ror_mtorr_min
 P_OES1_1210093012.csv,long,0,0.4
