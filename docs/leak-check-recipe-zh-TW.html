@@ -127,6 +127,7 @@ td code{white-space:nowrap;}
 <main>
 <h1 id="測漏標準製程純-ar規範與第一次上機測試計畫">測漏標準製程（純 Ar）規範與第一次上機測試計畫</h1>
 <p>這份文件提議在生產機台上加一個專門用來測漏的製程。它不在生產配方上判漏，而是用低流量的純 Ar 電漿，在乾淨、可重現的條件下看大氣漏進來的 N₂。內容分兩部分：製程規範與判定方法（§2–§3），以及第一次上機要做的測試和 GO／NO-GO 標準（§4–§5）。</p>
+<p>同一台機台的備選方案是純 N₂ 版：<code>leak-check-recipe-n2-zh-TW.md</code>，第一次上機時兩版二選一，怎麼選見該文件 §1.4。</p>
 <p>離線判定腳本：<code>tools/analysis/leak-check/leak_check_fit.py</code>（用法見 §6）。在實測證實這個方法可行之前，現場的 App 只負責錄檔，判定在離線做；驗證通過後才另開 issue，設計 App 的「測漏模式」。</p>
 <blockquote><p><strong>結論</strong></p>
 <ol>
@@ -260,8 +261,8 @@ td code{white-space:nowrap;}
 <thead><tr><th>N₂ 337</th><th>O 777/844</th><th>OH / Hα</th><th>標註</th></tr></thead>
 <tbody>
 <tr><td>上升（Warning 以上）</td><td>z ≥ 3</td><td>—</td><td><strong>大氣漏氣</strong></td></tr>
-<tr><td>上升</td><td>沒動，但校正時 O 對 DV 有反應</td><td>—</td><td>不像大氣：查 N₂ 管路或 purge</td></tr>
-<tr><td>上升</td><td>沒動，O 的反應還沒校正</td><td>—</td><td>N₂ 上升、O 沒動（待校正）</td></tr>
+<tr><td>上升</td><td>沒動，但依 O 自己的校正 k，這個漏率下 O 應該要 ≥ 3σ</td><td>—</td><td>不像大氣：查 N₂ 管路或 purge</td></tr>
+<tr><td>上升</td><td>沒動，O 還沒校正，或這個漏率下 O 本來就看不到</td><td>—</td><td>N₂ 上升、O 沒動（O 未校正或不夠靈敏）</td></tr>
 <tr><td>沒動</td><td>—</td><td>z ≥ 5</td><td><strong>水氣釋出</strong>（PM 開腔後常見），不是漏</td></tr>
 <tr><td>沒動</td><td>—</td><td>—</td><td>無漏</td></tr>
 </tbody></table></div>
@@ -320,7 +321,7 @@ td code{white-space:nowrap;}
 </ol>
 <p>GO 之後再依實測的 τ 與 σ 決定能不能縮短時間：c 的不確定度大約與點數的平方根成反比，從短版的 σ_run 就能推算 RF 20 s 時的偵測下限。</p>
 <h2 id="6-分析腳本用法">6. 分析腳本用法</h2>
-<p><code>tools/analysis/leak-check/leak_check_fit.py</code> 只需要 numpy，畫圖要 matplotlib。用 Windows 的 Python：</p>
+<p><code>tools/analysis/leak-check/leak_check_fit.py</code> 只需要 numpy，畫圖要 matplotlib。<code>--gas</code> 預設是 <code>ar</code>，就是這份文件的設定；N₂ 版用 <code>--gas n2</code>。用 Windows 的 Python：</p>
 <pre><code>cd C:\Users\infor\source\repos\Ray1962\OES_Leak_Monitor
 rem 長版：擬合 τ、c₀，寫出當天的基準
 py -3.13 tools\analysis\leak-check\leak_check_fit.py long  C:\DualOES\202612\xx\P_OES1_xxxx.csv --out baseline.json --plot long.png
@@ -330,7 +331,7 @@ rem DV 校正：讀計畫檔，算 k、σ_run、偵測下限
 py -3.13 tools\analysis\leak-check\leak_check_fit.py calib plan.csv --out calib.json
 rem 自我測試：合成光譜 → 錄檔格式 → long / calib / short，確認能還原已知的 τ、c 與 k
 py -3.13 tools\analysis\leak-check\leak_check_fit.py selftest</code></pre>
-<p>計畫檔 <code>plan.csv</code> 放在錄檔旁邊，欄位是 <code>file,mode,dv,ror_mtorr_min</code>。第一列 <code>mode=long</code>、<code>dv=0</code> 的那筆就是基準：</p>
+<p>計畫檔 <code>plan.csv</code> 放在錄檔旁邊，欄位是 <code>file,mode,dv,ror_mtorr_min</code>。第一列 <code>mode=long</code>、<code>dv=0</code> 的那筆就是基準。另外可以加一欄 <code>source</code>（none/dv/vcr），分漏源各算一個 k，見 N₂ 版 §6：</p>
 <pre><code>file,mode,dv,ror_mtorr_min
 P_OES1_1210093012.csv,long,0,0.4
 P_OES1_1210093530.csv,short,0,0.4
@@ -375,6 +376,8 @@ P_OES1_1210094105.csv,short,100,1.3</code></pre>
 <li><code>dosing-valve-reference-zh-TW.md</code>：DV 點位與流量的換算。
 </li>
 <li><code>leak-rate-calibration.md</code>：App 裡的漏率校正。
+</li>
+<li><code>leak-check-recipe-n2-zh-TW.md</code>：同一台機台的純 N₂ 版。
 </li>
 </ul>
 </main>
