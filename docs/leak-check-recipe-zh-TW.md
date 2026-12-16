@@ -2,6 +2,8 @@
 
 這份文件提議在生產機台上加一個專門用來測漏的製程。它不在生產配方上判漏，而是用低流量的純 Ar 電漿，在乾淨、可重現的條件下看大氣漏進來的 N₂。內容分兩部分：製程規範與判定方法（§2–§3），以及第一次上機要做的測試和 GO／NO-GO 標準（§4–§5）。
 
+同一台機台的備選方案是純 N₂ 版：`leak-check-recipe-n2-zh-TW.md`，第一次上機時兩版二選一，怎麼選見該文件 §1.4。
+
 離線判定腳本：`tools/analysis/leak-check/leak_check_fit.py`（用法見 §6）。在實測證實這個方法可行之前，現場的 App 只負責錄檔，判定在離線做；驗證通過後才另開 issue，設計 App 的「測漏模式」。
 
 > **結論**
@@ -135,8 +137,8 @@ y(t) = a·e^(−t/τ) + c·g(t),   g(t) = 1 − e^(−(t + t_stab)/τ_res)
 | N₂ 337 | O 777/844 | OH / Hα | 標註 |
 |---|---|---|---|
 | 上升（Warning 以上） | z ≥ 3 | — | **大氣漏氣** |
-| 上升 | 沒動，但校正時 O 對 DV 有反應 | — | 不像大氣：查 N₂ 管路或 purge |
-| 上升 | 沒動，O 的反應還沒校正 | — | N₂ 上升、O 沒動（待校正） |
+| 上升 | 沒動，但依 O 自己的校正 k，這個漏率下 O 應該要 ≥ 3σ | — | 不像大氣：查 N₂ 管路或 purge |
+| 上升 | 沒動，O 還沒校正，或這個漏率下 O 本來就看不到 | — | N₂ 上升、O 沒動（O 未校正或不夠靈敏） |
 | 沒動 | — | z ≥ 5 | **水氣釋出**（PM 開腔後常見），不是漏 |
 | 沒動 | — | — | 無漏 |
 
@@ -197,7 +199,7 @@ GO 之後再依實測的 τ 與 σ 決定能不能縮短時間：c 的不確定�
 
 ## 6. 分析腳本用法
 
-`tools/analysis/leak-check/leak_check_fit.py` 只需要 numpy，畫圖要 matplotlib。用 Windows 的 Python：
+`tools/analysis/leak-check/leak_check_fit.py` 只需要 numpy，畫圖要 matplotlib。`--gas` 預設是 `ar`，就是這份文件的設定；N₂ 版用 `--gas n2`。用 Windows 的 Python：
 
 ```
 cd C:\Users\infor\source\repos\Ray1962\OES_Leak_Monitor
@@ -211,7 +213,7 @@ rem 自我測試：合成光譜 → 錄檔格式 → long / calib / short，確�
 py -3.13 tools\analysis\leak-check\leak_check_fit.py selftest
 ```
 
-計畫檔 `plan.csv` 放在錄檔旁邊，欄位是 `file,mode,dv,ror_mtorr_min`。第一列 `mode=long`、`dv=0` 的那筆就是基準：
+計畫檔 `plan.csv` 放在錄檔旁邊，欄位是 `file,mode,dv,ror_mtorr_min`。第一列 `mode=long`、`dv=0` 的那筆就是基準。另外可以加一欄 `source`（none/dv/vcr），分漏源各算一個 k，見 N₂ 版 §6：
 
 ```
 file,mode,dv,ror_mtorr_min
@@ -254,3 +256,4 @@ P_OES1_1210094105.csv,short,100,1.3
 - `production-20261126-dv-test-zh-TW.md`、`production-20261128-dv-test-zh-TW.md`、`production-20261202-n2-plasma-zh-TW.md`：三次生產配方上的 DV 測試，以及 ROR 與腔體容積。
 - `dosing-valve-reference-zh-TW.md`：DV 點位與流量的換算。
 - `leak-rate-calibration.md`：App 裡的漏率校正。
+- `leak-check-recipe-n2-zh-TW.md`：同一台機台的純 N₂ 版。
