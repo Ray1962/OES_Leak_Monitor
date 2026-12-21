@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace OesLeakMonitor.RemoteClient;
 
-// The JSON contract of /api/v1. Enum-like fields are strings on purpose (docs/dev/remote-api-plan.md
+// The JSON contract of /api/v1. Enum-like fields are strings on purpose (docs/dev/remote-api.md
 // Q16): the App may add a state, and a client built against an older copy of this library must
 // still read the document instead of failing on a name it does not know. The values each field
 // can take are listed in its comment and in RemoteValues.

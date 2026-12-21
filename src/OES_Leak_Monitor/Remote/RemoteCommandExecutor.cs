@@ -37,7 +37,7 @@ public interface IRemoteControlTarget
 }
 
 /// <summary>
-/// Carries out a remote command (docs/dev/remote-api-plan.md Q8–Q10): refused unless the App is
+/// Carries out a remote command (docs/dev/remote-api.md Q8–Q10): refused unless the App is
 /// in Remote, parameters checked, state checked, done on the UI thread, then the effect awaited
 /// — a command answers once the App shows it, so the status it returns already says so. One
 /// command at a time; a second waits for the first. Every command is audited with its outcome.

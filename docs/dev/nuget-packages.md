@@ -65,3 +65,7 @@ On this side, once the new version is merged there:
 2. Bump the `PackageReference` in `src/OES_Leak_Monitor/OES_Leak_Monitor.csproj`, and the `Aqusen.Secs` row of the table above.
 3. Push it to GitHub Packages and confirm it is still private ("The CI feed: GitHub Packages" above). Push before merging the bump, or CI on that PR fails its restore.
 4. If that version was restored before (a re-pack under the same number), delete `%USERPROFILE%\.nuget\packages\aqusen.secs\<version>` (`/mnt/c/Users/infor/.nuget/packages/aqusen.secs/<version>` from WSL) first — NuGet caches by version and keeps building against the stale copy.
+
+## The one package this repo produces: `OesLeakMonitor.RemoteClient`
+
+Everything above is about packages the App consumes. The Remote API's client library goes the other way: it is packed **from** this repo, for the in-house program that drives the App (`remote-api.md` → "The client package"). The App and `samples/VbRemoteDemo` reference the project, not the package, so neither restore nor CI ever looks for it. Pack it with `dotnet pack src\OesLeakMonitor.RemoteClient\OesLeakMonitor.RemoteClient.csproj -c Release`, bump `<Version>` in that csproj whenever the contract changes, and copy the nupkg into `LocalPackages` for the program's developers.

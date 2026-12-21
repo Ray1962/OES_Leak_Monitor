@@ -107,7 +107,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Local / Remote (docs/dev/remote-api-plan.md Q4–Q7). Beside the recorder
+                    <!-- Local / Remote (docs/dev/remote-api.md Q4–Q7). Beside the recorder
                          strip for the same reason: who is driving the tool is an Operator
                          question. Handing control over is Engineer+; taking it back needs no
                          sign-in, so a stuck program can always be stopped from here. -->
@@ -259,7 +259,7 @@
                                        VerticalAlignment="Center" Margin="4,0,0,0" Foreground="#445"/>
                         </StackPanel>
 
-                        <!-- Remote API (docs/dev/remote-api-plan.md): a local HTTP + JSON
+                        <!-- Remote API (docs/dev/remote-api.md): a local HTTP + JSON
                              interface for an in-house program on this PC. Loopback only, off by
                              default. Hot-applied on Apply. Commands also need the token below
                              and the Monitor tab's Control switched to Remote. -->

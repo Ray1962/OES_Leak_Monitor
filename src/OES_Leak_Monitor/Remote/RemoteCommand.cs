@@ -2,7 +2,7 @@ using OesLeakMonitor.RemoteClient;
 
 namespace OES_Leak_Monitor.Remote;
 
-/// <summary>The nine things a remote program may do (docs/dev/remote-api-plan.md Q8).</summary>
+/// <summary>The nine things a remote program may do (docs/dev/remote-api.md Q8).</summary>
 public enum RemoteCommandKind
 {
     Connect,

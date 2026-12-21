@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A VB.NET console program that drives OES Leak Monitor through its Remote API
+    (docs/dev/remote-api.md): the shape an in-house program takes, on .NET Framework 4.8
+    since that is what such programs usually target, which also proves the netstandard2.0
+    client works there. In your own program, reference the OesLeakMonitor.RemoteClient
+    nupkg (or its DLL) instead of the project.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>VbRemoteDemo</RootNamespace>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OesLeakMonitor.RemoteClient\OesLeakMonitor.RemoteClient.csproj" />
+  </ItemGroup>
+
+</Project>

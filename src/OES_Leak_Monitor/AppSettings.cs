@@ -66,7 +66,7 @@ public sealed class AppSettings : IJsonOnDeserialized
 
     /// <summary>
     /// Local HTTP + JSON interface for an in-house program on the same PC
-    /// (docs/dev/remote-api-plan.md). Absent from a settings.json predating it, which leaves it
+    /// (docs/dev/remote-api.md). Absent from a settings.json predating it, which leaves it
     /// off — see <see cref="Remote.RemoteApiSettings.Enabled"/>.
     /// </summary>
     public Remote.RemoteApiSettings RemoteApi { get; set; } = new();

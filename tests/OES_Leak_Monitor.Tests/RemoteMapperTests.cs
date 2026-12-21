@@ -211,6 +211,9 @@ public class RemoteMapperTests
         Assert.Equal("Ar 300", dto.Name);
         Assert.Equal(2, dto.Baselines);
         Assert.Equal(new DateTimeOffset(2026, 12, 21, 1, 0, 0, TimeSpan.Zero), DateTimeOffset.Parse(dto.Captured));
+        // Written in the App's local offset like every other time in the API, not as +00:00.
+        var localOffset = TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 21, 1, 0, 0, DateTimeKind.Utc));
+        Assert.EndsWith(RemoteMapper.Time(DateTimeOffset.Now.ToOffset(localOffset))[^6..], dto.Captured);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The JSON contract of the Remote API (docs/dev/remote-api-plan.md) and a client for it.
+    The JSON contract of the Remote API (docs/dev/remote-api.md) and a client for it.
     netstandard2.0 so an in-house VB.NET program can reference it whether it targets
     .NET Framework 4.6.2+ or .NET 8; the App references the same project, so the server
     and the client cannot drift apart on a field name.
@@ -18,6 +18,17 @@
     <AssemblyName>OesLeakMonitor.RemoteClient</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Packed for the in-house program (docs/dev/remote-api.md → "The client package"): bump
+       Version whenever the contract changes, so a program built against an older one can be
+       told apart. ApiVersion in the JSON changes only on a breaking change. -->
+  <PropertyGroup>
+    <PackageId>OesLeakMonitor.RemoteClient</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Aqst</Authors>
+    <Description>Client and JSON contract for the OES Leak Monitor Remote API (localhost HTTP + JSON + server-sent events).</Description>
+    <PackageTags>oes;leak-monitor;remote-api</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

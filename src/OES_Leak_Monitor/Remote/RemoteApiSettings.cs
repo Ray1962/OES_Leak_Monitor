@@ -3,7 +3,7 @@ namespace OES_Leak_Monitor.Remote;
 /// <summary>
 /// The Remote API's switch and port (<c>settings.json</c> → <c>remoteApi</c>). Off by default:
 /// an upgrade opens no port until an Engineer turns it on. Hot-applied — the listener restarts
-/// on Apply. Loopback only, whatever the port; see docs/dev/remote-api-plan.md.
+/// on Apply. Loopback only, whatever the port; see docs/dev/remote-api.md.
 /// <para>
 /// <see cref="Token"/> authorises commands (queries and events need none). Empty means no
 /// command is accepted. It is a shared secret between this App and the program on the same PC,
