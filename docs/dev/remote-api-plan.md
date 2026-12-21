@@ -2,7 +2,8 @@
 
 Status: **plan, not implemented.** Decided 2026-12-21 in a design interview (Q1–Q19 below).
 When PR 3 lands this file becomes the component note `docs/dev/remote-api.md` and gets a line
-in CLAUDE.md's component list.
+in CLAUDE.md's component list. A Traditional Chinese copy for people lives at
+`docs/remote-api-plan-zh-TW.md` (+ generated HTML); keep the two in step.
 
 ## Goal
 
