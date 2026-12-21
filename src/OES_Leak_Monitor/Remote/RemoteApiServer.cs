@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using OesLeakMonitor.RemoteClient;
 
 namespace OES_Leak_Monitor.Remote;
@@ -27,18 +29,44 @@ public sealed class RemoteApiServer : IDisposable
     private readonly IRemoteApiSource _source;
     private readonly RemoteEventHub _hub;
     private readonly Action<string, Exception?>? _log;
+    private readonly IRemoteCommands? _commands;
+    private readonly Func<string?> _token;
+    private readonly Action<string>? _onUnauthorized;
     private readonly object _gate = new();
     private HttpListener? _listener;
     private CancellationTokenSource? _streams;
     private int _openStreams;
     private long _lastContactTicks;   // UTC ticks; 0 = never
 
-    public RemoteApiServer(IRemoteApiSource source, RemoteEventHub hub, Action<string, Exception?>? log = null)
+    /// <param name="commands">Carries out POSTed commands; null for a read-only server, which
+    /// then answers every command path 404.</param>
+    /// <param name="token">The current bearer token. Read per request, so a new token takes effect
+    /// without a restart. Null or empty: no command is accepted.</param>
+    /// <param name="onUnauthorized">Told the path of each command refused for its token.</param>
+    public RemoteApiServer(IRemoteApiSource source, RemoteEventHub hub, IRemoteCommands? commands = null,
+                           Func<string?>? token = null, Action<string, Exception?>? log = null,
+                           Action<string>? onUnauthorized = null)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _hub = hub ?? throw new ArgumentNullException(nameof(hub));
+        _commands = commands;
+        _token = token ?? (() => null);
         _log = log;
+        _onUnauthorized = onUnauthorized;
     }
+
+    private static readonly Dictionary<string, RemoteCommandKind> CommandPaths = new()
+    {
+        ["/api/v1/device/connect"] = RemoteCommandKind.Connect,
+        ["/api/v1/device/disconnect"] = RemoteCommandKind.Disconnect,
+        ["/api/v1/acquisition/start"] = RemoteCommandKind.Start,
+        ["/api/v1/acquisition/stop"] = RemoteCommandKind.Stop,
+        ["/api/v1/goldenrun/select"] = RemoteCommandKind.SelectGoldenRun,
+        ["/api/v1/goldenrun/capture"] = RemoteCommandKind.CaptureGoldenRun,
+        ["/api/v1/goldenrun/capture/cancel"] = RemoteCommandKind.CancelCapture,
+        ["/api/v1/alarm/acknowledge"] = RemoteCommandKind.Acknowledge,
+        ["/api/v1/runtime/reset"] = RemoteCommandKind.Reset,
+    };
 
     public bool IsListening
     {
@@ -158,6 +186,11 @@ public sealed class RemoteApiServer : IDisposable
                     await StreamEvents(req, res, streamToken).ConfigureAwait(false);
                     return;
                 default:
+                    if (_commands is not null && CommandPaths.TryGetValue(path, out var kind))
+                    {
+                        await Command(req, res, path, kind).ConfigureAwait(false);
+                        return;
+                    }
                     await WriteError(res, 404, RemoteErrorCodes.NotFound, $"No resource at {path}.").ConfigureAwait(false);
                     return;
             }
@@ -176,6 +209,88 @@ public sealed class RemoteApiServer : IDisposable
         {
             try { res.Close(); } catch { /* already closed */ }
         }
+    }
+
+    private async Task Command(HttpListenerRequest req, HttpListenerResponse res, string path, RemoteCommandKind kind)
+    {
+        if (req.HttpMethod != "POST")
+        {
+            res.AddHeader("Allow", "POST");
+            await WriteError(res, 405, RemoteErrorCodes.MethodNotAllowed, $"{req.HttpMethod} is not allowed here; use POST.")
+                .ConfigureAwait(false);
+            return;
+        }
+        if (!Authorized(req.Headers["Authorization"]))
+        {
+            _onUnauthorized?.Invoke(path);
+            await WriteError(res, 401, RemoteErrorCodes.Unauthorized,
+                "Missing or wrong token: send 'Authorization: Bearer <token>' with the token from the Configuration tab.")
+                .ConfigureAwait(false);
+            return;
+        }
+
+        RemoteCommand command;
+        try
+        {
+            string body;
+            using (var reader = new StreamReader(req.InputStream, req.ContentEncoding ?? Utf8))
+                body = await reader.ReadToEndAsync().ConfigureAwait(false);
+            command = Parse(kind, body);
+        }
+        catch (JsonException ex)
+        {
+            await WriteError(res, 400, RemoteErrorCodes.BadRequest, $"Body is not valid JSON: {ex.Message}").ConfigureAwait(false);
+            return;
+        }
+
+        var result = await _commands!.ExecuteAsync(command, CancellationToken.None).ConfigureAwait(false);
+        if (result.Succeeded)
+            await WriteJson(res, result.HttpStatus, result.Status).ConfigureAwait(false);
+        else
+            await WriteBody(res, result.HttpStatus, RemoteJson.Serialize(new ErrorResponse
+            {
+                Error = new ErrorDto { Code = result.ErrorCode!, Message = result.Message ?? "" },
+                Status = result.Status,
+            })).ConfigureAwait(false);
+    }
+
+    private static RemoteCommand Parse(RemoteCommandKind kind, string body)
+    {
+        bool empty = string.IsNullOrWhiteSpace(body);
+        switch (kind)
+        {
+            case RemoteCommandKind.SelectGoldenRun:
+            {
+                var r = empty ? new SelectGoldenRunRequest() : RemoteJson.Deserialize<SelectGoldenRunRequest>(body) ?? new();
+                return new RemoteCommand(kind, Name: r.Name);
+            }
+            case RemoteCommandKind.CaptureGoldenRun:
+            {
+                var r = empty ? new CaptureGoldenRunRequest() : RemoteJson.Deserialize<CaptureGoldenRunRequest>(body) ?? new();
+                return new RemoteCommand(kind, Name: r.Name, Seconds: r.Seconds, OnLoss: r.OnLoss);
+            }
+            case RemoteCommandKind.Reset:
+            {
+                var r = empty ? new ResetRuntimeRequest() : RemoteJson.Deserialize<ResetRuntimeRequest>(body) ?? new();
+                return new RemoteCommand(kind, ClearAlarms: r.ClearAlarms, Reason: r.Reason);
+            }
+            default:
+                if (!empty) JsonDocument.Parse(body).Dispose();   // still has to be JSON if sent
+                return new RemoteCommand(kind);
+        }
+    }
+
+    /// <summary>Constant-time comparison, so the time a wrong guess takes says nothing about
+    /// how much of it was right.</summary>
+    private bool Authorized(string? header)
+    {
+        string? expected = _token();
+        if (string.IsNullOrEmpty(expected) || header is null) return false;
+        const string scheme = "Bearer ";
+        if (!header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) return false;
+        byte[] given = Utf8.GetBytes(header.Substring(scheme.Length).Trim());
+        byte[] want = Utf8.GetBytes(expected);
+        return CryptographicOperations.FixedTimeEquals(given, want);
     }
 
     private static async Task<bool> RequireGet(HttpListenerRequest req, HttpListenerResponse res)

@@ -262,4 +262,152 @@ public sealed class RemoteApiHostTests : IDisposable
         Assert.False(_host.IsListening);
         Assert.Equal("Off", _host.StatusText);
     }
+
+    // ---- PR 2: control ------------------------------------------------------------------
+
+    [Fact]
+    public void The_control_mode_is_on_status_and_a_change_is_an_event_saying_who()
+    {
+        Assert.Equal("Local", _host.Status().ControlMode);
+
+        _host.OnControlModeChanged(remote: true, by: "ui:eng1");
+
+        Assert.Equal("Remote", _host.Status().ControlMode);
+        var e = Assert.Single(Events(), x => x.Type == "controlModeChanged").Root.GetProperty("data");
+        Assert.Equal(("Remote", "ui:eng1"), (e.GetProperty("mode").GetString(), e.GetProperty("by").GetString()));
+    }
+
+    [Fact]
+    public void An_acquisition_a_remote_command_caused_says_remote_and_the_next_one_ui()
+    {
+        _host.OnDeviceState(Device(connected: true));
+        Events();
+
+        _host.MarkRemoteAction();
+        _host.OnDeviceState(Device(connected: true, acquiring: true));
+        _host.OnDeviceState(Device(connected: true, acquiring: false));
+
+        var by = Events().Where(x => x.Type.StartsWith("acquisition"))
+                         .Select(x => x.Root.GetProperty("data").GetProperty("by").GetString());
+        Assert.Equal(new[] { "remote", "ui" }, by);
+    }
+
+    [Fact]
+    public void A_remote_capture_reports_what_was_stored_and_the_onLoss_applied()
+    {
+        var result = new GoldenRunCaptureResult
+        {
+            Run = new GoldenRun { Name = "Ar 300" }, Accepted = true, NeedsConfirmation = true,
+        };
+
+        _host.OnCaptureFinished(result, onLoss: RemoteOnLoss.KeepOld, stored: false);
+
+        var d = Assert.Single(Events(), x => x.Type == "goldenRunCaptureFinished").Root.GetProperty("data");
+        Assert.False(d.GetProperty("stored").GetBoolean());
+        Assert.Equal("keep-old", d.GetProperty("onLoss").GetString());
+        Assert.True(d.GetProperty("needsConfirmation").GetBoolean());
+    }
+
+    [Fact]
+    public void A_capture_from_the_ui_is_stored_when_accepted_without_a_question()
+    {
+        _host.OnCaptureFinished(new GoldenRunCaptureResult { Run = new GoldenRun { Name = "a" }, Accepted = true });
+        Assert.True(_host.Status().GoldenRun.LastCaptureResult!.Stored);
+        Assert.Null(_host.Status().GoldenRun.LastCaptureResult!.OnLoss);
+
+        _host.OnCaptureFinished(new GoldenRunCaptureResult { Run = new GoldenRun { Name = "a" }, Accepted = true, NeedsConfirmation = true });
+        Assert.False(_host.Status().GoldenRun.LastCaptureResult!.Stored);
+    }
+
+    [Fact]
+    public void An_alarm_change_shows_on_status_at_once_not_a_frame_later()
+    {
+        // An acknowledge answers with the status after it; that must not still say Alarm.
+        _host.OnSample(SnapshotBuilder.Leaking());
+        Assert.Equal("Alarm", _host.Status().OverallLevel);
+
+        _host.OnAlarmStateChanged(new LeakAlarmEventArgs { OldLevel = LeakAlarmLevel.Alarm, NewLevel = LeakAlarmLevel.Normal });
+
+        Assert.Equal("Normal", _host.Status().OverallLevel);
+    }
+
+    [Fact]
+    public async Task A_wrong_token_is_logged_once_however_often_it_is_tried()
+    {
+        var log = new List<string>();
+        int port = FreePort();
+        using var host = new RemoteApiHost(new RemoteEventHub(), log: (code, _) => { lock (log) log.Add(code); });
+        host.Configure(new RemoteApiSettings { Enabled = true, Port = port, Token = "right" });
+        using var http = new System.Net.Http.HttpClient();
+        var client = new OesRemoteClient(new Uri($"http://localhost:{port}/"), http) { Token = "wrong" };
+
+        for (int i = 0; i < 3; i++)
+        {
+            var ex = await Assert.ThrowsAsync<RemoteApiException>(() => client.ConnectAsync());
+            Assert.Equal(RemoteErrorCodes.Unauthorized, ex.Code);
+        }
+
+        Assert.Single(log, c => c == "RemoteApi_Unauthorized");
+    }
+
+    [Fact]
+    public async Task A_new_token_takes_effect_on_configure_without_a_restart()
+    {
+        int port = FreePort();
+        using var host = new RemoteApiHost(new RemoteEventHub());
+        host.Commands = new AlwaysOk(host);
+        host.Configure(new RemoteApiSettings { Enabled = true, Port = port, Token = "one" });
+        using var http = new System.Net.Http.HttpClient();
+        var client = new OesRemoteClient(new Uri($"http://localhost:{port}/"), http) { Token = "two" };
+        await Assert.ThrowsAsync<RemoteApiException>(() => client.ConnectAsync());
+
+        host.Configure(new RemoteApiSettings { Enabled = true, Port = port, Token = "two" });
+
+        await client.ConnectAsync();
+    }
+
+    private sealed class AlwaysOk : IRemoteCommands
+    {
+        private readonly RemoteApiHost _h;
+        public AlwaysOk(RemoteApiHost h) => _h = h;
+        public Task<RemoteCommandResult> ExecuteAsync(RemoteCommand c, CancellationToken ct) =>
+            Task.FromResult(RemoteCommandResult.Ok(_h.Status()));
+    }
+
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
+    [Fact]
+    public void A_capture_begun_is_on_status_at_once_with_its_name_and_announced_once()
+    {
+        // The capture command answers with the status after it; it must already say running.
+        _host.OnCaptureBegun("Ar 300");
+
+        Assert.True(_host.Status().GoldenRun.Capture.Running);
+        _host.OnSample(new LeakMonitorSnapshot { CaptureActive = false });   // a frame from before it
+        Assert.True(_host.Status().GoldenRun.Capture.Running);
+        _host.OnSample(new LeakMonitorSnapshot { CaptureActive = true });
+
+        var started = Assert.Single(Events(), x => x.Type == "goldenRunCaptureStarted");
+        Assert.Equal("Ar 300", started.Root.GetProperty("data").GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public void A_cancelled_capture_is_off_status_at_once()
+    {
+        _host.OnCaptureBegun("Ar 300");
+        _host.OnSample(new LeakMonitorSnapshot { CaptureActive = true });
+
+        _host.OnCaptureCancelled();
+
+        Assert.False(_host.Status().GoldenRun.Capture.Running);
+        _host.OnSample(new LeakMonitorSnapshot { CaptureActive = true });    // a frame from before it
+        Assert.False(_host.Status().GoldenRun.Capture.Running);
+    }
 }

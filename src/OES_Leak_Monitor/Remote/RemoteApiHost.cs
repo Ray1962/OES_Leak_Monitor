@@ -13,7 +13,7 @@ namespace OES_Leak_Monitor.Remote;
 /// hub is thread-safe, so nothing here waits on anything else.
 /// </para>
 /// </summary>
-public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
+public sealed class RemoteApiHost : IRemoteApiSource, IRemoteCommands, IDisposable
 {
     private readonly RemoteEventHub _hub;
     private readonly RemoteApiServer _server;
@@ -30,7 +30,15 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
     private volatile GoldenRunCaptureResultDto? _lastCapture;
     private volatile BatchDto? _lastBatch;
     private bool _captureWasActive;
+    // A capture begun or cancelled between frames: what status says until a frame agrees.
+    private bool? _captureOverride;
     private readonly HashSet<SecsFault> _faultsSet = new();
+    private volatile bool _remote;
+    private volatile bool _remoteActionPending;
+    private volatile string _token = "";
+    private object? _levelOverride;   // boxed LeakAlarmLevel from an alarm event, until the next frame
+    private long _lastUnauthorizedLogTicks;
+    private static readonly TimeSpan UnauthorizedLogInterval = TimeSpan.FromMinutes(1);
 
     public RemoteApiHost(RemoteEventHub? hub = null, Func<DateTimeOffset>? clock = null,
                          Action<string, Exception?>? log = null)
@@ -38,7 +46,26 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
         _clock = clock ?? (() => DateTimeOffset.Now);
         _hub = hub ?? new RemoteEventHub(_clock);
         _log = log;
-        _server = new RemoteApiServer(this, _hub, log);
+        _server = new RemoteApiServer(this, _hub, this, () => _token, log, OnUnauthorized);
+    }
+
+    /// <summary>Carries out commands; until set, every command answers 404.</summary>
+    public IRemoteCommands? Commands { get; set; }
+
+    Task<RemoteCommandResult> IRemoteCommands.ExecuteAsync(RemoteCommand command, CancellationToken ct) =>
+        Commands?.ExecuteAsync(command, ct)
+        ?? Task.FromResult(RemoteCommandResult.Fail(404, RemoteErrorCodes.NotFound, "Commands are not available.", Status()));
+
+    /// <summary>Logged at most once a minute: a client stuck on an old token retries forever,
+    /// and the log is for noticing that, not for counting it.</summary>
+    private void OnUnauthorized(string path)
+    {
+        long now = _clock().UtcTicks;
+        long last = Interlocked.Read(ref _lastUnauthorizedLogTicks);
+        if (last != 0 && now - last < UnauthorizedLogInterval.Ticks) return;
+        if (Interlocked.CompareExchange(ref _lastUnauthorizedLogTicks, now, last) != last) return;
+        _log?.Invoke("RemoteApi_Unauthorized", new UnauthorizedAccessException(
+            $"A command to {path} was refused: missing or wrong token. Further refusals are not logged for a minute."));
     }
 
     public bool IsListening => _server.IsListening;
@@ -53,6 +80,7 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
     /// throws: a port that cannot be bound is reported in <see cref="StatusText"/> and logged.</summary>
     public void Configure(RemoteApiSettings s)
     {
+        _token = s.Token ?? "";
         if (!s.Enabled)
         {
             _server.Stop();
@@ -78,8 +106,12 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
     {
         RemoteDeviceState device;
         lock (_gate) device = _device;
-        return RemoteMapper.Status(new RemoteState(_snapshot, device, Source(), _runs.Active,
-                                                   _lastCapture, _lastBatch), _clock());
+        var dto = RemoteMapper.Status(new RemoteState(_snapshot, device, Source(), _runs.Active,
+                                                      _lastCapture, _lastBatch, _remote), _clock());
+        if (Volatile.Read(ref _levelOverride) is LeakAlarmLevel level) dto.OverallLevel = level.ToString();
+        lock (_gate)
+            if (_captureOverride is bool running) dto.GoldenRun.Capture.Running = running;
+        return dto;
     }
 
     public GoldenRunListDto GoldenRuns() => _runs;
@@ -97,11 +129,20 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
     public void OnSample(LeakMonitorSnapshot snap)
     {
         _snapshot = snap;
+        Volatile.Write(ref _levelOverride, null);
         bool started;
         lock (_gate)
         {
-            started = snap.CaptureActive && !_captureWasActive;
-            _captureWasActive = snap.CaptureActive;
+            bool active = snap.CaptureActive;
+            if (_captureOverride is bool o)
+            {
+                // A frame computed before the begin/cancel can arrive after it; it does not
+                // count until the frames agree with what was done.
+                if (o == active) _captureOverride = null;
+                else active = o;
+            }
+            started = active && !_captureWasActive;
+            _captureWasActive = active;
         }
         string source = Source();
         if (started)
@@ -115,8 +156,11 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
         });
     }
 
+    /// <summary>A composite level change. Also shown on status at once: an acknowledge or reset
+    /// changes the level between frames, and the status a command answers with must show it.</summary>
     public void OnAlarmStateChanged(LeakAlarmEventArgs e)
     {
+        Volatile.Write(ref _levelOverride, e.NewLevel);
         var raised = _snapshot?.Ratios
             .Where(r => r.State is RatioState.Warning or RatioState.Alarm)
             .Select(RemoteMapper.Ratio).ToList() ?? new List<RatioDto>();
@@ -138,9 +182,34 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
             NewLevel = e.NewLevel.ToString(),
         });
 
-    public void OnCaptureFinished(GoldenRunCaptureResult result)
+    /// <summary>A Golden Run capture was begun (here or remotely). Announced now, with its name,
+    /// and on status at once — the frames only show it from the next one.</summary>
+    public void OnCaptureBegun(string name)
     {
-        var dto = RemoteMapper.Capture(result);
+        lock (_gate)
+        {
+            _captureOverride = true;
+            _captureWasActive = true;   // the frame that shows it is not a second beginning
+        }
+        _hub.Publish(RemoteEventTypes.GoldenRunCaptureStarted, Source(), new GoldenRunCaptureStartedEvent { Name = name });
+    }
+
+    /// <summary>A capture was cancelled: off status at once. No event — it produced no result.</summary>
+    public void OnCaptureCancelled()
+    {
+        lock (_gate)
+        {
+            _captureOverride = false;
+            _captureWasActive = false;
+        }
+    }
+
+    /// <param name="onLoss">For a remotely started capture, the <c>onLoss</c> that settled it.</param>
+    /// <param name="stored">Whether the run was written, when a question about it was settled.</param>
+    public void OnCaptureFinished(GoldenRunCaptureResult result, string? onLoss = null, bool? stored = null)
+    {
+        lock (_gate) _captureOverride = null;
+        var dto = RemoteMapper.Capture(result, onLoss, stored);
         _lastCapture = dto;
         _hub.Publish(RemoteEventTypes.GoldenRunCaptureFinished, Source(), dto);
     }
@@ -180,7 +249,28 @@ public sealed class RemoteApiHost : IRemoteApiSource, IDisposable
             });
         if (!known ? state.Acquiring : old.Acquiring != state.Acquiring)
             _hub.Publish(state.Acquiring ? RemoteEventTypes.AcquisitionStarted : RemoteEventTypes.AcquisitionStopped,
-                         source, new AcquisitionEvent { By = "ui" });
+                         source, new AcquisitionEvent { By = TakeRemoteAction() ? "remote" : "ui" });
+    }
+
+    /// <summary>The next acquisition start or stop was caused by a remote command.</summary>
+    public void MarkRemoteAction() => _remoteActionPending = true;
+
+    private bool TakeRemoteAction()
+    {
+        bool r = _remoteActionPending;
+        _remoteActionPending = false;
+        return r;
+    }
+
+    /// <summary>Local ↔ Remote; <paramref name="by"/> is <c>ui:&lt;user&gt;</c> or <c>startup</c>.</summary>
+    public void OnControlModeChanged(bool remote, string by)
+    {
+        _remote = remote;
+        _hub.Publish(RemoteEventTypes.ControlModeChanged, Source(), new ControlModeChangedEvent
+        {
+            Mode = remote ? RemoteValues.ControlRemote : RemoteValues.ControlLocal,
+            By = by,
+        });
     }
 
     public void SetReplayActive(bool active) => _replayActive = active;

@@ -1187,6 +1187,12 @@ public sealed class LeakMonitorEngine : IDisposable
     /// <summary>The live settings object — mutated in place as Golden Runs are captured.</summary>
     public LeakMonitorSettings Settings => _settings;
 
+    /// <summary>Some ratio holds a latched alarm, so <see cref="Acknowledge"/> would clear something.</summary>
+    public bool HasLatchedAlarm
+    {
+        get { lock (_gate) return _monitors.Any(m => m.HasLatchedAlarm); }
+    }
+
     /// <summary>Definitions of the ratios actually being monitored (enabled only).</summary>
     public IReadOnlyList<RatioDefinition> MonitoredRatios =>
         _monitors.Select(m => _defs[m.Key]).ToList();

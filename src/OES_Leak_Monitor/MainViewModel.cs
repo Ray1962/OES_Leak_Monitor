@@ -55,6 +55,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // like _secs — told what happens, never asked to compute — and off unless settings say so.
     private readonly RemoteApiHost _remote;
     private RemoteApiSettings _remoteApi = new();
+    // Local / Remote (plan Q4–Q6): who may act. Its own file, written when it changes.
+    private readonly RemoteControlState _control;
+    private readonly System.Windows.Threading.DispatcherTimer _remoteContactTimer;
     // The EAP's plain-TCP event link: the same main-tool events as SECS TOOL_EVENT, for a site
     // whose SECS host is the FDC. Built with the engine, configured from secs.toolEvents.tcp.
     private readonly EapSecsLink _eapLink;
@@ -144,6 +147,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _remote = new RemoteApiHost(log: (code, ex) =>
         {
             if (ex is null) _systemLogger.LogSystemEvent(LogSeverity.Warning, code, code);
+            // A wrong token is someone else's mistake, not the App's: a warning that says so.
+            else if (ex is UnauthorizedAccessException) _systemLogger.LogSystemEvent(LogSeverity.Warning, code, ex.Message);
             else _systemLogger.LogError(code, ex, "");
         });
 
@@ -268,7 +273,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // Remote API: the same engine events SECS reads, plus the golden-run list it lists.
         _leakMonitorEngine.SampleProcessed += (_, snap) => _remote.OnSample(snap);
         _leakMonitorEngine.Acknowledged += (_, e) => _remote.OnAcknowledged(e);
-        _leakMonitorEngine.GoldenRunCaptureFinished += (_, r) => _remote.OnCaptureFinished(r);
+        // A capture a remote program started is reported once it is settled — stored or not,
+        // per its onLoss — by LeakMonitor.RemoteCaptureSettled below; not here, half-way.
+        _leakMonitorEngine.GoldenRunCaptureFinished += (_, r) =>
+        {
+            if (!LeakMonitor.RemoteCapturePending) _remote.OnCaptureFinished(r);
+        };
+        LeakMonitor.RemoteCaptureSettled += (r, onLoss, stored) => _remote.OnCaptureFinished(r, onLoss, stored);
+        LeakMonitor.CaptureBegun += name => _remote.OnCaptureBegun(name);
+        LeakMonitor.CaptureCancelled += () => _remote.OnCaptureCancelled();
         _leakMonitorEngine.GoldenRunCaptured += (_, _) => PushGoldenRunsToRemote();
         _leakMonitorEngine.ConfigurationChanged += (_, _) => PushGoldenRunsToRemote();
         PushGoldenRunsToRemote();
@@ -381,7 +394,37 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _secs.Configure(settings.Secs);
         _eapLink.Configure(settings.Secs.ToolEvents?.Eap, settings.Secs.LogRetentionDays);
         _remoteApi = settings.RemoteApi?.Clone() ?? new RemoteApiSettings();
+        _control = new RemoteControlState(Path.Combine(_paths.ConfigDirectory, "remote-control.json"),
+            (code, ex) => _systemLogger.LogError(code, ex ?? new IOException(code), "remote-control.json"));
+        _control.Changed += OnControlModeChanged;
+        _remote.Commands = new RemoteCommandExecutor(new RemoteTarget(this), _remote.Status,
+            a => _dispatcher.InvokeAsync(a).Task,
+            log: (code, detail) => _systemLogger.LogSystemEvent(LogSeverity.Information, code, detail,
+                                                                 related: "User=Remote"));
+        SwitchToRemoteCommand = new RelayCommand(() => _control!.SetRemote(true, "ui:" + (AccessControl.CurrentUsername ?? "?")),
+                                                 () => IsEngineerOrHigher && !IsRemoteControl);
+        SwitchToLocalCommand = new RelayCommand(() => _control!.SetRemote(false, "ui:" + (AccessControl.CurrentUsername ?? "guest")),
+                                                () => IsRemoteControl);
+        GenerateRemoteTokenCommand = new RelayCommand(() => RemoteApiToken = RemoteApiSettings.NewToken(),
+                                                      () => IsEngineerOrHigher);
+        CopyRemoteTokenCommand = new RelayCommand(CopyRemoteToken, () => !string.IsNullOrEmpty(_remoteApi.Token));
         ConfigureRemoteApi();
+        if (_control.RestoredRemote)
+        {
+            // Q6: an unattended tool comes back under the program that was driving it. Said in
+            // the log, because a restart that quietly leaves the buttons dead is a support call.
+            _remote.OnControlModeChanged(true, "startup");
+            _systemLogger.LogSystemEvent(LogSeverity.Warning, "RemoteControlRestored",
+                "Started in Remote control, as the App was left — the remote program has control; " +
+                "switch to Local on the Monitor tab to take it back.");
+        }
+        _remoteContactTimer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _remoteContactTimer.Tick += (_, _) => OnPropertyChanged(nameof(RemoteContactText));
+        _remoteContactTimer.Start();
 
         // One-click diagnostic bundle, on the Logs tab and deliberately ungated. Constructed last
         // because GatherDiagnostics() reads nearly everything above it.
@@ -411,13 +454,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ApplyAllCommand        = new RelayCommand(ApplyAll,        () => IsEngineerOrHigher);
         SaveAllCommand         = new RelayCommand(SaveSettings,    () => IsEngineerOrHigher);
         LoadDefaultsAllCommand = new RelayCommand(LoadDefaultsAll, () => IsEngineerOrHigher);
-        ResetExperimentCommand = new RelayCommand(ResetExperiment, () => IsOperatorOrHigher);
+        ResetExperimentCommand = new RelayCommand(ResetExperiment, () => IsOperatorOrHigher && !IsRemoteControl);
         ArchiveNowCommand      = new RelayCommand(() => StartRetentionPass(manual: true),
                                                   () => IsEngineerOrHigher && _retentionRunning == 0);
 
         // Initial role is Guest → propagate the action gate so the per-device buttons
         // start out disabled until the user signs in.
-        foreach (var d in _devices) d.ActionsAllowed = IsOperatorOrHigher;
+        ApplyActionGates();
         LeakMonitor.SetRole(IsOperatorOrHigher, IsEngineerOrHigher, AccessControl.CurrentUsername);
         RatioSetup.SetRole(IsEngineerOrHigher);
         WavelengthCorrection.SetRole(IsEngineerOrHigher);
@@ -627,7 +670,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(IsEngineerOrHigher));
         OnPropertyChanged(nameof(IsAdmin));
 
-        foreach (var d in _devices) d.ActionsAllowed = IsOperatorOrHigher;
+        ApplyActionGates();
         LeakMonitor.SetRole(IsOperatorOrHigher, IsEngineerOrHigher, AccessControl.CurrentUsername);
         RatioSetup.SetRole(IsEngineerOrHigher);
         WavelengthCorrection.SetRole(IsEngineerOrHigher);
@@ -638,6 +681,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         Eap.SetRole(IsEngineerOrHigher);
 
         RaiseCanExec();
+        SwitchToRemoteCommand?.RaiseCanExecuteChanged();
+        GenerateRemoteTokenCommand?.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>The device buttons are the operator's in Local and the remote program's in
+    /// Remote — one gate, here, like the role gate it extends (plan "Mode gating").</summary>
+    private void ApplyActionGates()
+    {
+        bool remote = _control?.IsRemote == true;
+        foreach (var d in _devices) d.ActionsAllowed = IsOperatorOrHigher && !remote;
+        LeakMonitor.SetRemote(remote);
+        ResetExperimentCommand?.RaiseCanExecuteChanged();
     }
 
     private void ApplyAll()
@@ -695,7 +750,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// ratio's live smoothing so pre-change frames don't bleed into the new run. Golden Run
     /// baselines, calibration, ratio configuration, and latched alarms are kept.
     /// </summary>
-    private void ResetExperiment()
+    private void ResetExperiment() =>
+        ResetRun(clearAlarms: false, reason: null, user: AccessControl.CurrentUsername ?? "(guest)");
+
+    /// <param name="clearAlarms">Also clear latched alarms — only the remote reset offers this,
+    /// and only with a <paramref name="reason"/>; the Monitor tab's button keeps them.</param>
+    private void ResetRun(bool clearAlarms, string? reason, string user)
     {
         // (1) Roll both recorders to fresh files. The threshold logger stays armed — Stop()
         // force-closes it to Idle so the next threshold cross opens a new Intensity CSV;
@@ -708,16 +768,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         WavelengthTrend.Reset();
 
         // (3) Restart the Leak Monitor trend + per-ratio smoothing; keep latched alarms so a
-        // real, already-confirmed leak isn't silently cleared (operator must Acknowledge).
+        // real, already-confirmed leak isn't silently cleared (operator must Acknowledge) —
+        // unless a remote program asked for it with a reason, which the engine logs.
         LeakMonitor.ResetTrend();
-        _leakMonitorEngine.ResetRuntimeState(clearAlarms: false);
-        _remote.OnRuntimeReset("Reset Run on the Monitor tab", clearAlarms: false);
+        _leakMonitorEngine.ResetRuntimeState(clearAlarms, reason);
+        _remote.OnRuntimeReset(reason ?? (user == "Remote" ? "Reset by the remote program" : "Reset Run on the Monitor tab"),
+                               clearAlarms);
 
         StatusMessage = "Reset: a new log file opens on the next above-threshold frame; trends cleared.";
         _systemLogger.LogSystemEvent(LogSeverity.Information, "ExperimentReset",
-            "Operator reset the run — new Intensity/Ratio CSV on next threshold cross; " +
-            "Monitor trends and per-ratio smoothing cleared (baselines/calibration/alarms kept)",
-            related: $"User={AccessControl.CurrentUsername ?? "(guest)"}");
+            (user == "Remote" ? "The remote program" : "Operator") +
+            " reset the run — new Intensity/Ratio CSV on next threshold cross; " +
+            "Monitor trends and per-ratio smoothing cleared " +
+            (clearAlarms ? "(baselines/calibration kept; latched alarms cleared)" : "(baselines/calibration/alarms kept)"),
+            related: $"User={user}");
     }
 
     private void LoadDefaultsAll()
@@ -1249,6 +1313,152 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>"Off", "Listening on …", or why it is not listening.</summary>
     public string RemoteApiStatusText => _remote.StatusText;
 
+    /// <summary>The bearer token a remote program sends with commands. Generated here, never
+    /// typed and never logged; takes effect on Apply, persists on Save.</summary>
+    public string RemoteApiToken
+    {
+        get => _remoteApi.Token;
+        private set
+        {
+            if (_remoteApi.Token == value) return;
+            _remoteApi.Token = value;
+            OnPropertyChanged();
+            CopyRemoteTokenCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public RelayCommand GenerateRemoteTokenCommand { get; }
+    public RelayCommand CopyRemoteTokenCommand { get; }
+
+    private void CopyRemoteToken()
+    {
+        try { System.Windows.Clipboard.SetText(_remoteApi.Token); StatusMessage = "Remote API token copied."; }
+        catch (System.Runtime.InteropServices.ExternalException ex) { StatusMessage = $"Could not copy: {ex.Message}"; }
+    }
+
+    // --- Local / Remote ----------------------------------------------------------------
+
+    public bool IsRemoteControl => _control?.IsRemote == true;
+
+    /// <summary>Engineer+ hands control to the remote program (Q5).</summary>
+    public RelayCommand SwitchToRemoteCommand { get; }
+
+    /// <summary>Anyone takes it back, signed in or not (Q5): stopping a program must never wait
+    /// for a password.</summary>
+    public RelayCommand SwitchToLocalCommand { get; }
+
+    public string RemoteControlText => IsRemoteControl ? "REMOTE" : "LOCAL";
+
+    public Brush RemoteControlBrush => IsRemoteControl ? Brushes.DarkOrange : Brushes.SlateGray;
+
+    /// <summary>What the program is doing, as far as the App can tell (Q7: no heartbeat — a
+    /// quiet client changes nothing, it is only shown).</summary>
+    public string RemoteContactText
+    {
+        get
+        {
+            if (!_remoteApi.Enabled || !_remote.IsListening)
+                return IsRemoteControl
+                    ? "The Remote API is not listening — no program can reach the App (Configuration tab)."
+                    : "Remote API off.";
+            var last = _remote.LastContact;
+            string contact = last is null
+                ? "no program has connected yet"
+                : $"last contact {Ago(DateTimeOffset.Now - last.Value)}";
+            int streams = _remote.OpenStreams;
+            string s = streams == 0 ? "" : $" · {streams} event stream{(streams == 1 ? "" : "s")} open";
+            string who = IsRemoteControl ? "A program has control of the leak check" : "Operators have control";
+            return $"{who} · {contact}{s}";
+        }
+    }
+
+    private static string Ago(TimeSpan t) =>
+        t.TotalSeconds < 2 ? "just now"
+        : t.TotalMinutes < 1 ? $"{t.TotalSeconds:0} s ago"
+        : t.TotalHours < 1 ? $"{t.TotalMinutes:0} min ago"
+        : $"{t.TotalHours:0.#} h ago";
+
+    private void OnControlModeChanged(bool remote, string by)
+    {
+        // RemoteControlState raises this on whichever thread switched; both switches are
+        // buttons, so the UI thread.
+        ApplyActionGates();
+        SwitchToRemoteCommand.RaiseCanExecuteChanged();
+        SwitchToLocalCommand.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(IsRemoteControl));
+        OnPropertyChanged(nameof(RemoteControlText));
+        OnPropertyChanged(nameof(RemoteControlBrush));
+        OnPropertyChanged(nameof(RemoteContactText));
+        _remote.OnControlModeChanged(remote, by);
+        _systemLogger.LogSystemEvent(remote ? LogSeverity.Warning : LogSeverity.Information, "RemoteControlChanged",
+            remote ? "Control handed to the remote program — the App's device and leak-check buttons are disabled"
+                   : "Control taken back from the remote program — the App's buttons work again",
+            related: $"By={by}");
+    }
+
+    /// <summary>
+    /// The App as the remote commands see it. Every member runs on the UI thread (the executor
+    /// marshals), so a remote command is exactly a button press, made by the program.
+    /// </summary>
+    private sealed class RemoteTarget : IRemoteControlTarget
+    {
+        private readonly MainViewModel _vm;
+        public RemoteTarget(MainViewModel vm) => _vm = vm;
+
+        private DeviceViewModel Dev => _vm._devices[0];
+        private LeakMonitorEngine Engine => _vm._leakMonitorEngine;
+
+        public bool IsRemote => _vm.IsRemoteControl;
+
+        public RemoteDeviceState Device =>
+            new(Dev.IsConnected, Dev.IsAcquiring, Dev.IsBusy, Dev.IsTestMode, Dev.StatusText ?? "");
+
+        public bool IsCapturing => _vm.LeakMonitor.CaptureActive || _vm.LeakMonitor.RemoteCapturePending;
+        public bool HasLatchedAlarm => Engine.HasLatchedAlarm;
+        public string? ActiveGoldenRun => Engine.Settings.ActiveGoldenRun;
+        public double DefaultCaptureSeconds => Engine.Settings.GoldenRunCaptureSeconds;
+
+        public bool HasGoldenRun(string name) => Engine.Settings.FindGoldenRun(name) is not null;
+
+        public bool Connect() => Run(Dev.ConnectCommand, acquisition: false);
+        public bool Disconnect() => Run(Dev.DisconnectCommand, acquisition: false);
+        public bool StartAcquisition() => Run(Dev.StartCommand, acquisition: true);
+        public bool StopAcquisition() => Run(Dev.StopCommand, acquisition: true);
+
+        /// <summary>Presses a device button on the program's behalf. In Remote the buttons are
+        /// gated off (<see cref="ApplyActionGates"/>); the gate opens for this one press, on the UI
+        /// thread, and closes before anything can render or click in between.</summary>
+        private bool Run(RelayCommand command, bool acquisition)
+        {
+            var d = Dev;
+            bool was = d.ActionsAllowed;
+            d.ActionsAllowed = true;
+            try
+            {
+                if (!command.CanExecute(null)) return false;
+                if (acquisition) _vm._remote.MarkRemoteAction();
+                command.Execute(null);
+                return true;
+            }
+            finally
+            {
+                d.ActionsAllowed = was;
+            }
+        }
+
+        // Through the view-model's setter, so the picker, the status line and the log follow.
+        public void SelectGoldenRun(string name) => _vm.LeakMonitor.SelectedGoldenRun = name;
+
+        public void BeginCapture(string name, double seconds, bool replaceOnLoss) =>
+            _vm.LeakMonitor.BeginRemoteCapture(name, seconds, replaceOnLoss);
+
+        public void CancelCapture() => _vm.LeakMonitor.CancelCapture();
+
+        public void Acknowledge() => _vm.LeakMonitor.AcknowledgeFromRemote();
+
+        public void Reset(bool clearAlarms, string? reason) => _vm.ResetRun(clearAlarms, reason, user: "Remote");
+    }
+
     private void ConfigureRemoteApi()
     {
         string before = _remote.StatusText;
@@ -1258,7 +1468,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _systemLogger.LogSystemEvent(
                 _remoteApi.Enabled && !_remote.IsListening ? LogSeverity.Warning : LogSeverity.Information,
                 "RemoteApiConfigured", $"Remote API: {_remote.StatusText}",
-                related: $"Enabled={_remoteApi.Enabled},Port={_remoteApi.Port}");
+                related: $"Enabled={_remoteApi.Enabled},Port={_remoteApi.Port}," +
+                         $"Token={(string.IsNullOrEmpty(_remoteApi.Token) ? "none — commands refused" : "set")}");
+        OnPropertyChanged(nameof(RemoteContactText));
     }
 
     /// <summary>Stored golden runs and the active one, read on the UI thread — the list is
@@ -1517,6 +1729,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             d.Dispose();
         }
         _secs.Dispose();
+        _remoteContactTimer.Stop();
         _remote.Dispose();
         _eapLink.Dispose();
         Recordings.Dispose();
