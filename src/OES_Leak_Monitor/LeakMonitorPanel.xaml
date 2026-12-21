@@ -46,13 +46,18 @@
                 <ComboBox MinWidth="150" VerticalAlignment="Center"
                           ItemsSource="{Binding GoldenRunNames}"
                           SelectedItem="{Binding SelectedGoldenRun}"
-                          ToolTip="Active leak-free Golden Run used as the baseline."/>
+                          IsEnabled="{Binding CanSelectGoldenRun}"
+                          ToolTipService.ShowOnDisabled="True"
+                          ToolTip="{Binding RemoteLockNote, TargetNullValue='Active leak-free Golden Run used as the baseline.'}"/>
                 <Button Content="Capture Golden Run"
                         Command="{Binding CaptureGoldenRunCommand}"
                         Padding="12,4" Margin="12,0,4,0"
-                        ToolTip="Average the ratios over a known leak-free run to set the baseline (Engineer+)."/>
+                        ToolTipService.ShowOnDisabled="True"
+                        ToolTip="{Binding RemoteLockNote, TargetNullValue='Average the ratios over a known leak-free run to set the baseline (Engineer+).'}"/>
                 <Button Content="Cancel"
                         Command="{Binding CancelCaptureCommand}"
+                        ToolTipService.ShowOnDisabled="True"
+                        ToolTip="{Binding RemoteLockNote}"
                         Padding="12,4" Margin="0,0,12,0"
                         Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}"/>
                 <ProgressBar Width="120" Height="16" VerticalAlignment="Center"
@@ -62,7 +67,8 @@
                 <Button Content="Acknowledge Alarm"
                         Command="{Binding AcknowledgeCommand}"
                         Padding="12,4" Margin="12,0,12,0"
-                        ToolTip="Clear a latched alarm once the leak is resolved (Operator+)."/>
+                        ToolTipService.ShowOnDisabled="True"
+                        ToolTip="{Binding RemoteLockNote, TargetNullValue='Clear a latched alarm once the leak is resolved (Operator+).'}"/>
                 <Button Content="Zoom All"
                         Command="{Binding ZoomAllCommand}"
                         Padding="12,4" Margin="0,0,12,0"

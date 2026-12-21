@@ -70,12 +70,14 @@ public sealed class LeakMonitorViewModel : INotifyPropertyChanged, IDisposable
         RefreshGoldenRunNames();
         _selectedGoldenRun = _engine.Settings.ActiveGoldenRun;
 
+        // While a program has control (Remote API, Remote mode) these are its to press, not the
+        // operator's: the buttons disable, and the Monitor tab's strip says why.
         CaptureGoldenRunCommand = new RelayCommand(CaptureGoldenRun,
-            () => _engineerPlus && !_captureActive);
-        CancelCaptureCommand = new RelayCommand(() => _engine.CancelGoldenRunCapture(),
-            () => _captureActive);
+            () => _engineerPlus && !_captureActive && !_remote);
+        CancelCaptureCommand = new RelayCommand(CancelCapture,
+            () => _captureActive && !_remote);
         AcknowledgeCommand = new RelayCommand(() => _engine.Acknowledge(_username),
-            () => _operatorPlus && _overallState == LeakAlarmLevel.Alarm);
+            () => _operatorPlus && _overallState == LeakAlarmLevel.Alarm && !_remote);
         ZoomAllCommand = new RelayCommand(ZoomAll);
 
         _engine.SampleProcessed   += OnSampleProcessed;
@@ -389,6 +391,69 @@ public sealed class LeakMonitorViewModel : INotifyPropertyChanged, IDisposable
 
     private string? _username;
 
+    // --- Remote API ------------------------------------------------------------
+
+    private bool _remote;
+
+    /// <summary>Set while a capture a remote program started is running: how to settle a loss of
+    /// baselines when it finishes. Read on the acquisition thread too (<see cref="RemoteCapturePending"/>).</summary>
+    private volatile int _remoteCapture;   // RemoteCaptureNone / Keep / Replace
+    private const int RemoteCaptureNone = 0, RemoteCaptureKeep = 1, RemoteCaptureReplace = 2;
+
+    /// <summary>Remote mode: the capture, cancel and acknowledge buttons and the baseline picker
+    /// are the remote program's, and disable here.</summary>
+    public void SetRemote(bool remote)
+    {
+        _remote = remote;
+        OnPropertyChanged(nameof(CanSelectGoldenRun));
+        OnPropertyChanged(nameof(RemoteLockNote));
+        RaiseCanExec();
+    }
+
+    public bool CanSelectGoldenRun => !_remote;
+
+    /// <summary>Tooltip for the controls Remote mode disables; null in Local.</summary>
+    public string? RemoteLockNote =>
+        _remote ? "A program has control (Remote). Switch to Local on the Monitor tab to use this here." : null;
+
+    /// <summary>A capture started by a remote program (plan Q9): no dialog, here or when it
+    /// finishes. A finished capture that would destroy baselines the stored run of the same name
+    /// has is settled by <paramref name="replaceOnLoss"/> instead of by asking.</summary>
+    public void BeginRemoteCapture(string name, double seconds, bool replaceOnLoss)
+    {
+        _remoteCapture = replaceOnLoss ? RemoteCaptureReplace : RemoteCaptureKeep;
+        _engine.BeginGoldenRunCapture(name, seconds);
+        CaptureBegun?.Invoke(name);
+        StatusMessage = $"Capturing Golden Run “{name}” for the remote program — keep the process steady…";
+        _systemLogger?.LogSystemEvent(LogSeverity.Information, "GoldenRunCaptureStarted",
+            $"Golden Run capture started by the remote program: {name}",
+            related: "User=Remote",
+            value: $"Seconds={seconds:F0},OnLoss={(replaceOnLoss ? "replace" : "keep-old")}");
+        RaiseCanExec();
+    }
+
+    /// <summary>A remote capture is running, so its finish is settled here, not by a dialog —
+    /// and reported through <see cref="RemoteCaptureSettled"/>, not straight from the engine.</summary>
+    public bool RemoteCapturePending => _remoteCapture != RemoteCaptureNone;
+
+    /// <summary>A remote capture finished and was settled: the result, the onLoss that settled
+    /// it, and whether the run was stored. UI thread.</summary>
+    public event Action<GoldenRunCaptureResult, string, bool>? RemoteCaptureSettled;
+
+    /// <summary>A capture began (from either side), with its name; and one was cancelled.
+    /// The engine shows both only from its next frame; the Remote API reports them at once.</summary>
+    public event Action<string>? CaptureBegun;
+    public event Action? CaptureCancelled;
+
+    public void CancelCapture()
+    {
+        _remoteCapture = RemoteCaptureNone;
+        _engine.CancelGoldenRunCapture();
+        CaptureCancelled?.Invoke();
+    }
+
+    public void AcknowledgeFromRemote() => _engine.Acknowledge("Remote");
+
     // --- engine events -------------------------------------------------------
 
     private void OnSampleProcessed(object? sender, LeakMonitorSnapshot snap) =>
@@ -430,6 +495,14 @@ public sealed class LeakMonitorViewModel : INotifyPropertyChanged, IDisposable
     private void OnGoldenRunCaptureFinished(object? sender, GoldenRunCaptureResult result) =>
         _dispatcher.BeginInvoke(() =>
         {
+            int remote = _remoteCapture;
+            if (remote != RemoteCaptureNone)
+            {
+                _remoteCapture = RemoteCaptureNone;
+                SettleRemoteCapture(result, replace: remote == RemoteCaptureReplace);
+                return;
+            }
+
             if (result.NeedsConfirmation)
             {
                 ConfirmReplacement(result);
@@ -467,6 +540,28 @@ public sealed class LeakMonitorViewModel : INotifyPropertyChanged, IDisposable
     /// window that gets clicked away. Answering either way is what finally stores or discards
     /// the run — until then nothing has been written.
     /// </summary>
+    /// <summary>The remote counterpart of the dialogs below: the decision was made up front, the
+    /// outcome goes to the status line and the log, and nobody is asked anything.</summary>
+    private void SettleRemoteCapture(GoldenRunCaptureResult result, bool replace)
+    {
+        bool stored;
+        if (result.NeedsConfirmation)
+        {
+            _engine.ConfirmCapturedRun(result.Run, keep: replace);   // logs a discard itself
+            stored = replace;
+        }
+        else
+        {
+            stored = result.Accepted;
+        }
+        StatusMessage = stored
+            ? $"Golden Run “{result.Run.Name}” captured for the remote program — {result.BaselineCount} ratio baseline(s)."
+            : $"Golden Run “{result.Run.Name}” from the remote program was not stored" +
+              (result.NeedsConfirmation ? " (onLoss = keep-old)." : " — no ratio produced a usable baseline.");
+        RaiseCanExec();
+        RemoteCaptureSettled?.Invoke(result, replace ? "replace" : "keep-old", stored);
+    }
+
     private void ConfirmReplacement(GoldenRunCaptureResult result)
     {
         var run = result.Run;
@@ -663,7 +758,9 @@ public sealed class LeakMonitorViewModel : INotifyPropertyChanged, IDisposable
         };
         if (dlg.ShowDialog() != true) return;
 
+        _remoteCapture = RemoteCaptureNone;
         _engine.BeginGoldenRunCapture(dlg.RunName, seconds);
+        CaptureBegun?.Invoke(dlg.RunName);
         StatusMessage = $"Capturing Golden Run “{dlg.RunName}” — keep the process steady…";
         _systemLogger?.LogSystemEvent(LogSeverity.Information, "GoldenRunCaptureStarted",
             $"Golden Run capture started: {dlg.RunName}", value: $"Seconds={seconds:F0}");

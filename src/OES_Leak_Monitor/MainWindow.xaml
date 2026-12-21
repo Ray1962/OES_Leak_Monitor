@@ -59,6 +59,7 @@
                             <Button Content="Reset Run"
                                     Command="{Binding ResetExperimentCommand}"
                                     Padding="14,5" MinWidth="110"
+                                    ToolTipService.ShowOnDisabled="True"
                                     ToolTip="Start a fresh experiment run after adjusting parameters: closes the current Intensity/Ratio CSV (a new file opens on the next above-threshold frame) and restarts the Monitor + Leak Monitor trends and per-ratio smoothing. Acquisition keeps running; Golden Run baselines, calibration, and any latched alarm are kept. If you changed integration time or another absolute-intensity setting, re-capture a Golden Run."/>
                             <TextBlock VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#777"
                                        Text="New log file + cleared trends. Baselines, calibration, and alarms are kept."/>
@@ -103,6 +104,39 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Local / Remote (docs/dev/remote-api.md Q4–Q7). Beside the recorder
+                         strip for the same reason: who is driving the tool is an Operator
+                         question. Handing control over is Engineer+; taking it back needs no
+                         sign-in, so a stuck program can always be stopped from here. -->
+                    <Border DockPanel.Dock="Top"
+                            Background="White"
+                            BorderBrush="#DDD" BorderThickness="0,0,0,1"
+                            Padding="10,5">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Control:" VerticalAlignment="Center"
+                                       Foreground="#777" Margin="0,0,8,0"/>
+                            <Border Background="{Binding RemoteControlBrush}"
+                                    CornerRadius="3" Padding="8,2" MinWidth="76">
+                                <TextBlock Text="{Binding RemoteControlText}"
+                                           Foreground="White" FontWeight="Bold" FontSize="11"
+                                           HorizontalAlignment="Center"/>
+                            </Border>
+                            <Button Content="Switch to Remote"
+                                    Command="{Binding SwitchToRemoteCommand}"
+                                    Padding="10,2" Margin="10,0,0,0"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="Hand the leak check to the program on this PC (Remote API): connect, start/stop, Golden Run, acknowledge and reset become its commands, and those buttons here are disabled. Engineer+. Survives a restart."/>
+                            <Button Content="Switch to Local"
+                                    Command="{Binding SwitchToLocalCommand}"
+                                    Padding="10,2" Margin="6,0,0,0"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="Take control back: the program's commands are refused from now on and the buttons here work again. Needs no sign-in."/>
+                            <TextBlock Text="{Binding RemoteContactText}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0"
+                                       Foreground="#444" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Border>
 
@@ -223,6 +257,39 @@
                                      ToolTip="Minutes of history kept on the Monitor tab's Wavelength Trend and the Leak Monitor's % -of-baseline chart (1–480). Applies to both. Takes effect on Apply; shortening it trims the charts immediately. Longer windows hold more points in memory — use the Recordings tab to review anything longer than a few hours."/>
                             <TextBlock Text="minutes  (1–480, applies to the Monitor trend and the Leak Monitor trend)"
                                        VerticalAlignment="Center" Margin="4,0,0,0" Foreground="#445"/>
+                        </StackPanel>
+
+                        <!-- Remote API (docs/dev/remote-api.md): a local HTTP + JSON
+                             interface for an in-house program on this PC. Loopback only, off by
+                             default. Hot-applied on Apply. Commands also need the token below
+                             and the Monitor tab's Control switched to Remote. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="Remote API:" VerticalAlignment="Center"
+                                       Margin="0,0,8,0" FontWeight="SemiBold"/>
+                            <CheckBox Content="Enable on localhost port"
+                                      IsChecked="{Binding RemoteApiEnabled}"
+                                      VerticalAlignment="Center" Margin="0,0,6,0"
+                                      ToolTip="Let a program on this PC read the App's state and results as JSON (GET /api/v1/status, /api/v1/goldenruns, and the event stream /api/v1/events) and, with the token and Control switched to Remote on the Monitor tab, run the leak check. Listens on localhost only — nothing on the network can reach it. Takes effect on Apply; Save persists it."/>
+                            <TextBox Text="{Binding RemoteApiPort, UpdateSourceTrigger=LostFocus}"
+                                     Width="60" VerticalAlignment="Center" TextAlignment="Right"
+                                     ToolTip="TCP port on localhost (1024–65535, default 5180). Takes effect on Apply."/>
+                            <TextBlock Text="{Binding RemoteApiStatusText}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#445"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="520"
+                                       ToolTip="{Binding RemoteApiStatusText}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="Remote API token:" VerticalAlignment="Center"
+                                       Margin="0,0,8,0" FontWeight="SemiBold"/>
+                            <TextBox Text="{Binding RemoteApiToken, Mode=OneWay}" IsReadOnly="True"
+                                     Width="380" VerticalAlignment="Center" FontFamily="Consolas"
+                                     ToolTip="Sent by the program as 'Authorization: Bearer &lt;token&gt;' with every command. Empty: no command is accepted. Takes effect on Apply; Save persists it."/>
+                            <Button Content="Generate" Command="{Binding GenerateRemoteTokenCommand}"
+                                    Padding="10,2" Margin="6,0,0,0"
+                                    ToolTip="Make a new random token. The program must be given the new one; the old one stops working on Apply."/>
+                            <Button Content="Copy" Command="{Binding CopyRemoteTokenCommand}"
+                                    Padding="10,2" Margin="6,0,0,0"
+                                    ToolTip="Copy the token to the clipboard, to paste into the program's settings."/>
                         </StackPanel>
 
                         <!-- Golden Run capture length. Sixty seconds suits a steady recipe;
