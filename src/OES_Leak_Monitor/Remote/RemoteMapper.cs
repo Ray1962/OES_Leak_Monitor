@@ -36,8 +36,10 @@ public static class RemoteMapper
     public static string Time(DateTime t)
     {
         if (t == default) return "";
+        // A UTC time is written in the App's local offset too, so every time in the API reads
+        // the same way (a Golden Run's capture time is stored in UTC).
         return Time(t.Kind == DateTimeKind.Utc
-            ? new DateTimeOffset(t)
+            ? new DateTimeOffset(t).ToLocalTime()
             : new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Local)));
     }
 

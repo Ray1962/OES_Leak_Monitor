@@ -51,7 +51,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _batchCsvLogger.Stop();
     }
     private readonly SecsBridge _secs;
-    // Local HTTP + JSON interface for an in-house program (docs/dev/remote-api-plan.md). Fed
+    // Local HTTP + JSON interface for an in-house program (docs/dev/remote-api.md). Fed
     // like _secs — told what happens, never asked to compute — and off unless settings say so.
     private readonly RemoteApiHost _remote;
     private RemoteApiSettings _remoteApi = new();
@@ -401,9 +401,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             a => _dispatcher.InvokeAsync(a).Task,
             log: (code, detail) => _systemLogger.LogSystemEvent(LogSeverity.Information, code, detail,
                                                                  related: "User=Remote"));
-        SwitchToRemoteCommand = new RelayCommand(() => _control!.SetRemote(true, "ui:" + (AccessControl.CurrentUsername ?? "?")),
+        SwitchToRemoteCommand = new RelayCommand(() => _control!.SetRemote(true, "ui:" + (AccessControl?.CurrentUsername ?? "?")),
                                                  () => IsEngineerOrHigher && !IsRemoteControl);
-        SwitchToLocalCommand = new RelayCommand(() => _control!.SetRemote(false, "ui:" + (AccessControl.CurrentUsername ?? "guest")),
+        SwitchToLocalCommand = new RelayCommand(() => _control!.SetRemote(false, "ui:" + (AccessControl?.CurrentUsername ?? "guest")),
                                                 () => IsRemoteControl);
         GenerateRemoteTokenCommand = new RelayCommand(() => RemoteApiToken = RemoteApiSettings.NewToken(),
                                                       () => IsEngineerOrHigher);

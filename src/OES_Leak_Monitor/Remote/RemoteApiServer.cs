@@ -17,7 +17,7 @@ public interface IRemoteApiSource
 
 /// <summary>
 /// The Remote API's HTTP side: <c>HttpListener</c> on <c>http://localhost:{port}/</c> only
-/// (docs/dev/remote-api-plan.md). It reads, it does not compute — every answer comes from the
+/// (docs/dev/remote-api.md). It reads, it does not compute — every answer comes from the
 /// <see cref="IRemoteApiSource"/> or the <see cref="RemoteEventHub"/>, built elsewhere. Nothing a
 /// request does can block the acquisition thread: the hub never waits on a client.
 /// </summary>

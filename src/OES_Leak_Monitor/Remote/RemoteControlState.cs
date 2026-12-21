@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace OES_Leak_Monitor.Remote;
 
 /// <summary>
-/// Local or Remote — whether the Remote API's commands are accepted (docs/dev/remote-api-plan.md
+/// Local or Remote — whether the Remote API's commands are accepted (docs/dev/remote-api.md
 /// Q4–Q6). Remote survives a restart, so an unattended tool comes back under the program that
 /// was driving it. Kept in <c>remote-control.json</c> beside settings.json and written the
 /// moment it changes, never through <c>SettingsService</c>: a switch must not also save whatever

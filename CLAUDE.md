@@ -38,6 +38,7 @@ Each note says what the component does, why it is built that way, and the incide
 - Replay → `docs/dev/replay.md`
 - Tool events, process windows, `EapSecsLink` and the EAP tab → `docs/dev/tool-events-and-eap.md`
 - SECS/GEM equipment interface (`SecsBridge`, profile stamping, Add missing rows, alarms/events, slot VIDs, traffic log) → `docs/dev/secs-interface.md`
+- Remote API (localhost HTTP + JSON + SSE for an in-house program: Local / Remote hand-over, token, the nine commands, `OesLeakMonitor.RemoteClient`, `samples/VbRemoteDemo`) → `docs/dev/remote-api.md`
 - Tests, recorded-run tests, manual verification → `docs/dev/testing.md`
 - Publish, native DLLs, VC++ runtime → `docs/dev/build-and-publish.md`
 - NuGet feed and package upgrades → `docs/dev/nuget-packages.md`
