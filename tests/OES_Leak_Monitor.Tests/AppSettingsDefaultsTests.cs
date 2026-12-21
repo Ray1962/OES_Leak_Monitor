@@ -1,6 +1,7 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using OES_Leak_Monitor;
+using OES_Leak_Monitor.Remote;
 using Xunit;
 
 namespace OES_Leak_Monitor.Tests;
@@ -233,5 +234,24 @@ public class AppSettingsDefaultsTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void The_remote_api_token_is_empty_by_default_so_no_command_is_accepted()
+    {
+        var s = new AppSettings();
+
+        Assert.Equal("", s.RemoteApi.Token);
+        Assert.Equal("abc", new RemoteApiSettings { Token = "abc" }.Clone().Token);
+    }
+
+    [Fact]
+    public void A_generated_token_is_long_url_safe_and_new_each_time()
+    {
+        string a = RemoteApiSettings.NewToken(), b = RemoteApiSettings.NewToken();
+
+        Assert.NotEqual(a, b);
+        Assert.True(a.Length >= 40);
+        Assert.Matches("^[A-Za-z0-9_-]+$", a);
     }
 }

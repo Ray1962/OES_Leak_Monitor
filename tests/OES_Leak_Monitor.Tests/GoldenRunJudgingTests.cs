@@ -115,6 +115,21 @@ public class GoldenRunJudgingTests
     }
 
     [Fact]
+    public void HasLatchedAlarm_is_true_from_the_latch_until_it_is_acknowledged()
+    {
+        // The Remote API's acknowledge refuses with nothing latched; it asks this.
+        using var h = new Harness();
+        Assert.False(h.Engine.HasLatchedAlarm);
+
+        h.Run(4.0, 2000);
+        h.Run(3.0, 1000);
+        Assert.True(h.Engine.HasLatchedAlarm);
+
+        h.Engine.Acknowledge("tester");
+        Assert.False(h.Engine.HasLatchedAlarm);
+    }
+
+    [Fact]
     public void Acknowledge_ends_the_latch_and_a_recovered_ratio_reads_normal()
     {
         using var h = new Harness();

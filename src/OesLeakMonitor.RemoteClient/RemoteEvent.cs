@@ -29,6 +29,9 @@ public sealed class RemoteEvent
 /// <summary>Event type names, and the payload class of each.</summary>
 public static class RemoteEventTypes
 {
+    /// <summary><see cref="ControlModeChangedEvent"/>.</summary>
+    public const string ControlModeChanged = "controlModeChanged";
+
     /// <summary><see cref="ConnectionChangedEvent"/>.</summary>
     public const string ConnectionChanged = "connectionChanged";
 
@@ -70,6 +73,15 @@ public static class RemoteEventTypes
 
     /// <summary>No payload. The events missed are no longer all held: re-read <c>/status</c>.</summary>
     public const string Resync = "resync";
+}
+
+public sealed class ControlModeChangedEvent
+{
+    /// <summary><c>Local</c> or <c>Remote</c>.</summary>
+    public string Mode { get; set; } = "";
+
+    /// <summary>Who changed it: <c>ui:&lt;user&gt;</c>, or <c>startup</c> when the App restored Remote.</summary>
+    public string By { get; set; } = "";
 }
 
 public sealed class ConnectionChangedEvent

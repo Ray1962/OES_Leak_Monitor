@@ -13,7 +13,8 @@ public sealed record RemoteState(
     string Source,
     string? ActiveGoldenRun,
     GoldenRunCaptureResultDto? LastCapture,
-    BatchDto? LastBatch);
+    BatchDto? LastBatch,
+    bool Remote = false);
 
 /// <summary>
 /// Engine types → the JSON contract. Pure, so it is tested on its own and can run on any
@@ -46,6 +47,7 @@ public static class RemoteMapper
         var dto = new StatusDto
         {
             Source = s.Source,
+            ControlMode = s.Remote ? RemoteValues.ControlRemote : RemoteValues.ControlLocal,
             Time = Time(now),
             Device = new DeviceDto
             {
@@ -118,11 +120,16 @@ public static class RemoteMapper
         PlasmaPresent = r.PlasmaPresent,
     };
 
-    public static GoldenRunCaptureResultDto Capture(GoldenRunCaptureResult r) => new()
+    /// <param name="onLoss">The remote capture's <c>onLoss</c>; null for one started on the App.</param>
+    /// <param name="stored">Whether the run was written. Null: as the engine left it — stored
+    /// when accepted and no question arose.</param>
+    public static GoldenRunCaptureResultDto Capture(GoldenRunCaptureResult r, string? onLoss = null, bool? stored = null) => new()
     {
         Name = r.Run.Name,
         Accepted = r.Accepted,
         NeedsConfirmation = r.NeedsConfirmation,
+        Stored = stored ?? (r.Accepted && !r.NeedsConfirmation),
+        OnLoss = onLoss,
         Baselines = r.BaselineCount,
         Active = r.ActiveGoldenRun,
         Rejected = r.Rejected.Select(Reason).ToList(),

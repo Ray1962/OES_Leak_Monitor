@@ -181,6 +181,14 @@ public sealed class GoldenRunCaptureResultDto
     public bool NeedsConfirmation { get; set; }
 
     public int Baselines { get; set; }
+
+    /// <summary>The run was written to the stored Golden Runs (and made active).</summary>
+    public bool Stored { get; set; }
+
+    /// <summary>For a remotely started capture, the <c>onLoss</c> that settled it; null for one
+    /// started on the App, where the operator answered (or no question arose).</summary>
+    public string? OnLoss { get; set; }
+
     public string? Active { get; set; }
     public List<RatioReasonDto> Rejected { get; set; } = new();
     public List<RatioReasonDto> Lost { get; set; } = new();
@@ -214,10 +222,13 @@ public sealed class BatchDto
     public List<StepDto> Steps { get; set; } = new();
 }
 
-/// <summary>The body of every error response: <c>{"error":{"code","message"}}</c>.</summary>
+/// <summary>The body of every error response: <c>{"error":{"code","message"}}</c>. A refused or
+/// timed-out command also carries the App's <see cref="Status"/> at that moment, so the caller
+/// can decide what to do next without a second request.</summary>
 public sealed class ErrorResponse
 {
     public ErrorDto Error { get; set; } = new();
+    public StatusDto? Status { get; set; }
 }
 
 public sealed class ErrorDto
@@ -231,10 +242,74 @@ public sealed class ErrorDto
 /// <summary>Error codes. They never change meaning; new ones may be added.</summary>
 public static class RemoteErrorCodes
 {
+    /// <summary>400 — malformed body, or a parameter missing or out of range.</summary>
     public const string BadRequest = "BadRequest";
+
+    /// <summary>401 — the command carried no token or the wrong one (or none is configured).</summary>
+    public const string Unauthorized = "Unauthorized";
+
+    /// <summary>404 — no such resource.</summary>
     public const string NotFound = "NotFound";
+
+    /// <summary>404 — the named Golden Run is not stored.</summary>
+    public const string GoldenRunNotFound = "GoldenRunNotFound";
+
+    /// <summary>405 — wrong HTTP method for the resource.</summary>
     public const string MethodNotAllowed = "MethodNotAllowed";
+
+    /// <summary>409 — the App is in Local; an operator has control.</summary>
+    public const string NotInRemoteMode = "NotInRemoteMode";
+
+    /// <summary>409 — not possible in the current state (e.g. start while disconnected,
+    /// acknowledge without an alarm, capture while not acquiring).</summary>
+    public const string InvalidState = "InvalidState";
+
+    /// <summary>409 — the device is in the middle of something.</summary>
+    public const string Busy = "Busy";
+
+    /// <summary>502 — the device reported an error doing it.</summary>
+    public const string DeviceError = "DeviceError";
+
+    /// <summary>504 — the command was given but its effect did not appear in time.</summary>
+    public const string Timeout = "Timeout";
+
+    /// <summary>500.</summary>
     public const string Internal = "Internal";
+}
+
+/// <summary><c>POST /api/v1/goldenrun/select</c>.</summary>
+public sealed class SelectGoldenRunRequest
+{
+    public string Name { get; set; } = "";
+}
+
+/// <summary><c>POST /api/v1/goldenrun/capture</c>.</summary>
+public sealed class CaptureGoldenRunRequest
+{
+    /// <summary>Name to store the run under.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Capture length, 5–600 s; null for the App's configured length.</summary>
+    public double? Seconds { get; set; }
+
+    /// <summary>What to do if storing it would destroy baselines a stored run of the same name
+    /// still has: <c>keep-old</c> (default — discard the new capture) or <c>replace</c>.</summary>
+    public string? OnLoss { get; set; }
+}
+
+/// <summary><c>POST /api/v1/runtime/reset</c>.</summary>
+public sealed class ResetRuntimeRequest
+{
+    /// <summary>Also clear latched alarms. Needs a <see cref="Reason"/>.</summary>
+    public bool ClearAlarms { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public static class RemoteOnLoss
+{
+    public const string KeepOld = "keep-old";
+    public const string Replace = "replace";
 }
 
 /// <summary>Fixed strings of the contract.</summary>

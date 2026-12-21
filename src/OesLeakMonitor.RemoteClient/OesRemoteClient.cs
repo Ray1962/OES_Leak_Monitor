@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,16 +12,20 @@ namespace OesLeakMonitor.RemoteClient;
 /// <summary>An error response from the App: its HTTP status and the stable <see cref="Code"/>.</summary>
 public sealed class RemoteApiException : Exception
 {
-    public RemoteApiException(int statusCode, string code, string message) : base(message)
+    public RemoteApiException(int statusCode, string code, string message, StatusDto? status = null) : base(message)
     {
         StatusCode = statusCode;
         Code = code;
+        Status = status;
     }
 
     public int StatusCode { get; }
 
     /// <summary>One of <see cref="RemoteErrorCodes"/>.</summary>
     public string Code { get; }
+
+    /// <summary>For a refused or timed-out command: the App's status at that moment.</summary>
+    public StatusDto? Status { get; }
 }
 
 /// <summary>
@@ -28,7 +34,13 @@ public sealed class RemoteApiException : Exception
 /// Dim client As New OesRemoteClient(New Uri("http://localhost:5180/"))
 /// Dim status = Await client.GetStatusAsync()
 /// Await client.ListenAsync(Sub(e) Console.WriteLine(e.Type), includeSamples:=False, ct)
+/// client.Token = "…"   ' from the App's Configuration tab; needed for commands only
+/// Await client.StartAcquisitionAsync()
 /// </code>
+/// Every command returns once its effect has appeared in the App (the status it returns already
+/// shows it), except <see cref="CaptureGoldenRunAsync"/>, which returns when the capture has
+/// begun; its outcome arrives as a <c>goldenRunCaptureFinished</c> event. A command the App
+/// refuses throws <see cref="RemoteApiException"/> with one of <see cref="RemoteErrorCodes"/>.
 /// </summary>
 public sealed class OesRemoteClient
 {
@@ -47,6 +59,10 @@ public sealed class OesRemoteClient
         _http = http ?? new HttpClient();
     }
 
+    /// <summary>The bearer token for commands, as shown on the App's Configuration tab.
+    /// Queries and the event stream do not need it.</summary>
+    public string? Token { get; set; }
+
     /// <summary>How long <see cref="ListenAsync"/> waits before reconnecting after the stream breaks.</summary>
     public TimeSpan ReconnectDelay { get; set; } = TimeSpan.FromSeconds(2);
 
@@ -64,6 +80,59 @@ public sealed class OesRemoteClient
     public Task<GoldenRunListDto> GetGoldenRunsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<GoldenRunListDto>("api/v1/goldenruns", cancellationToken);
 
+    public Task<StatusDto> ConnectAsync(CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/device/connect", null, cancellationToken);
+
+    public Task<StatusDto> DisconnectAsync(CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/device/disconnect", null, cancellationToken);
+
+    public Task<StatusDto> StartAcquisitionAsync(CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/acquisition/start", null, cancellationToken);
+
+    public Task<StatusDto> StopAcquisitionAsync(CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/acquisition/stop", null, cancellationToken);
+
+    /// <summary>Makes a stored Golden Run the active baseline.</summary>
+    public Task<StatusDto> SelectGoldenRunAsync(string name, CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/goldenrun/select", new SelectGoldenRunRequest { Name = name }, cancellationToken);
+
+    /// <summary>Begins a Golden Run capture; returns when it has begun (HTTP 202).</summary>
+    /// <param name="name">Name to store the run under.</param>
+    /// <param name="seconds">5–600; null for the App's configured length.</param>
+    /// <param name="onLoss"><see cref="RemoteOnLoss.KeepOld"/> (null = default) or <see cref="RemoteOnLoss.Replace"/>.</param>
+    /// <param name="cancellationToken">Cancels the request, not the capture.</param>
+    public Task<StatusDto> CaptureGoldenRunAsync(string name, double? seconds = null, string? onLoss = null,
+                                                 CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/goldenrun/capture",
+                  new CaptureGoldenRunRequest { Name = name, Seconds = seconds, OnLoss = onLoss }, cancellationToken);
+
+    public Task<StatusDto> CancelGoldenRunCaptureAsync(CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/goldenrun/capture/cancel", null, cancellationToken);
+
+    public Task<StatusDto> AcknowledgeAlarmAsync(CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/alarm/acknowledge", null, cancellationToken);
+
+    /// <summary>Resets the run's statistics; with <paramref name="clearAlarms"/>, also latched alarms,
+    /// which needs a <paramref name="reason"/> (it goes into the App's log).</summary>
+    public Task<StatusDto> ResetRuntimeAsync(bool clearAlarms = false, string? reason = null,
+                                             CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/runtime/reset", new ResetRuntimeRequest { ClearAlarms = clearAlarms, Reason = reason }, cancellationToken);
+
+    private async Task<StatusDto> PostAsync(string path, object? body, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_base, path))
+        {
+            Content = new StringContent(body is null ? "" : RemoteJson.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+        if (!string.IsNullOrEmpty(Token))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) throw Error((int)response.StatusCode, text);
+        return RemoteJson.Deserialize<StatusDto>(text)
+               ?? throw new RemoteApiException((int)response.StatusCode, RemoteErrorCodes.Internal, "Empty response body.");
+    }
+
     private async Task<T> GetAsync<T>(string path, CancellationToken ct)
     {
         using var response = await _http.GetAsync(new Uri(_base, path), ct).ConfigureAwait(false);
@@ -77,8 +146,9 @@ public sealed class OesRemoteClient
     {
         try
         {
-            var e = RemoteJson.Deserialize<ErrorResponse>(body)?.Error;
-            if (e is not null && e.Code.Length > 0) return new RemoteApiException(status, e.Code, e.Message);
+            var r = RemoteJson.Deserialize<ErrorResponse>(body);
+            var e = r?.Error;
+            if (e is not null && e.Code.Length > 0) return new RemoteApiException(status, e.Code, e.Message, r!.Status);
         }
         catch (JsonException)
         {
