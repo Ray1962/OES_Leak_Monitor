@@ -6,6 +6,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OES_Leak_Monitor", "src\OES
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OES_Leak_Monitor.Tests", "tests\OES_Leak_Monitor.Tests\OES_Leak_Monitor.Tests.csproj", "{7B3C9E15-2D48-4A6F-9C31-8E5A0D2F4B77}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "OesLeakMonitor.RemoteClient", "src\OesLeakMonitor.RemoteClient\OesLeakMonitor.RemoteClient.csproj", "{4C8E2A71-5B3D-4F09-9E6A-1D2C3B4A5F60}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -20,6 +22,10 @@ Global
 		{7B3C9E15-2D48-4A6F-9C31-8E5A0D2F4B77}.Debug|x64.Build.0 = Debug|x64
 		{7B3C9E15-2D48-4A6F-9C31-8E5A0D2F4B77}.Release|x64.ActiveCfg = Release|x64
 		{7B3C9E15-2D48-4A6F-9C31-8E5A0D2F4B77}.Release|x64.Build.0 = Release|x64
+		{4C8E2A71-5B3D-4F09-9E6A-1D2C3B4A5F60}.Debug|x64.ActiveCfg = Debug|x64
+		{4C8E2A71-5B3D-4F09-9E6A-1D2C3B4A5F60}.Debug|x64.Build.0 = Debug|x64
+		{4C8E2A71-5B3D-4F09-9E6A-1D2C3B4A5F60}.Release|x64.ActiveCfg = Release|x64
+		{4C8E2A71-5B3D-4F09-9E6A-1D2C3B4A5F60}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

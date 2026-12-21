@@ -225,6 +225,25 @@
                                        VerticalAlignment="Center" Margin="4,0,0,0" Foreground="#445"/>
                         </StackPanel>
 
+                        <!-- Remote API (docs/dev/remote-api-plan.md): a local HTTP + JSON
+                             interface for an in-house program on this PC. Loopback only, off by
+                             default; read-only for now. Hot-applied on Apply. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="Remote API:" VerticalAlignment="Center"
+                                       Margin="0,0,8,0" FontWeight="SemiBold"/>
+                            <CheckBox Content="Enable on localhost port"
+                                      IsChecked="{Binding RemoteApiEnabled}"
+                                      VerticalAlignment="Center" Margin="0,0,6,0"
+                                      ToolTip="Let a program on this PC read the App's state and results as JSON (GET /api/v1/status, /api/v1/goldenruns, and the event stream /api/v1/events). Listens on localhost only — nothing on the network can reach it. Takes effect on Apply; Save persists it."/>
+                            <TextBox Text="{Binding RemoteApiPort, UpdateSourceTrigger=LostFocus}"
+                                     Width="60" VerticalAlignment="Center" TextAlignment="Right"
+                                     ToolTip="TCP port on localhost (1024–65535, default 5180). Takes effect on Apply."/>
+                            <TextBlock Text="{Binding RemoteApiStatusText}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#445"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="520"
+                                       ToolTip="{Binding RemoteApiStatusText}"/>
+                        </StackPanel>
+
                         <!-- Golden Run capture length. Sixty seconds suits a steady recipe;
                              a short step needs less and a drifting one more, and until now the
                              only way to change it was to hand-edit settings.json. -->

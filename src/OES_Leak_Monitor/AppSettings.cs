@@ -65,6 +65,13 @@ public sealed class AppSettings : IJsonOnDeserialized
     public SecsSettings Secs { get; set; } = new();
 
     /// <summary>
+    /// Local HTTP + JSON interface for an in-house program on the same PC
+    /// (docs/dev/remote-api-plan.md). Absent from a settings.json predating it, which leaves it
+    /// off — see <see cref="Remote.RemoteApiSettings.Enabled"/>.
+    /// </summary>
+    public Remote.RemoteApiSettings RemoteApi { get; set; } = new();
+
+    /// <summary>
     /// How much history the two live trend charts keep — the Monitor tab's Wavelength Trend and
     /// the Leak Monitor's % -of-baseline chart. One setting for both: they sit in the same app
     /// and are read together, and a run whose interesting stretch is 45 minutes long is 45

@@ -1,3 +1,4 @@
+using OES_Leak_Monitor.Remote;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -50,6 +51,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _batchCsvLogger.Stop();
     }
     private readonly SecsBridge _secs;
+    // Local HTTP + JSON interface for an in-house program (docs/dev/remote-api-plan.md). Fed
+    // like _secs — told what happens, never asked to compute — and off unless settings say so.
+    private readonly RemoteApiHost _remote;
+    private RemoteApiSettings _remoteApi = new();
     // The EAP's plain-TCP event link: the same main-tool events as SECS TOOL_EVENT, for a site
     // whose SECS host is the FDC. Built with the engine, configured from secs.toolEvents.tcp.
     private readonly EapSecsLink _eapLink;
@@ -134,6 +139,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             () => _devices is { Count: > 0 } devices
                 ? new SecsBridge.AcquisitionInfo(devices[0].IntegrationTimeMs, devices[0].AverageCount)
                 : default);
+        // Built as early as _secs and for the same reason: the device view-models below report
+        // into it from their first property change.
+        _remote = new RemoteApiHost(log: (code, ex) =>
+        {
+            if (ex is null) _systemLogger.LogSystemEvent(LogSeverity.Warning, code, code);
+            else _systemLogger.LogError(code, ex, "");
+        });
 
         var deviceTags = DeviceProfiles.Select(p => p.Tag).ToArray();
         _intensityLogger = new DualIntensityLogger(deviceTags, _paths.DataDirectory);
@@ -253,6 +265,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _leakMonitorEngine.GoldenRunCaptured += OnGoldenRunCaptured;
         _leakMonitorEngine.ConfigurationChanged += OnLeakConfigChanged;
 
+        // Remote API: the same engine events SECS reads, plus the golden-run list it lists.
+        _leakMonitorEngine.SampleProcessed += (_, snap) => _remote.OnSample(snap);
+        _leakMonitorEngine.Acknowledged += (_, e) => _remote.OnAcknowledged(e);
+        _leakMonitorEngine.GoldenRunCaptureFinished += (_, r) => _remote.OnCaptureFinished(r);
+        _leakMonitorEngine.GoldenRunCaptured += (_, _) => PushGoldenRunsToRemote();
+        _leakMonitorEngine.ConfigurationChanged += (_, _) => PushGoldenRunsToRemote();
+        PushGoldenRunsToRemote();
+        PushDeviceToRemote();
+
         // Ratio Setup tab: a staged editor for the species-ratio configuration. Saving
         // persists it to settings.json; it is applied to the engine when acquisition
         // (re)starts — see OnDevicePropertyChanged.
@@ -310,6 +331,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // A completed batch is a new point on the trend. Marshalled, because the tracker is
         // driven from the acquisition thread and the page it updates is bound to the UI one.
         _batchTracker.BatchCompleted += OnBatchCompletedForTrend;
+        _batchTracker.BatchCompleted += (_, b) => _remote.OnBatchCompleted(b);
+        _batchTracker.StepCompleted += (_, st) => _remote.OnStepCompleted(st);
 
         // Replay tab: play a recorded full-spectrum CSV through the live pipeline to validate
         // the leak-monitor algorithms without hardware. It owns the transport; this class owns
@@ -357,6 +380,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         UpdateTestModeContext();
         _secs.Configure(settings.Secs);
         _eapLink.Configure(settings.Secs.ToolEvents?.Eap, settings.Secs.LogRetentionDays);
+        _remoteApi = settings.RemoteApi?.Clone() ?? new RemoteApiSettings();
+        ConfigureRemoteApi();
 
         // One-click diagnostic bundle, on the Logs tab and deliberately ungated. Constructed last
         // because GatherDiagnostics() reads nearly everything above it.
@@ -430,6 +455,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private void OnDevicePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(DeviceViewModel.IsConnected) or nameof(DeviceViewModel.IsAcquiring)
+                           or nameof(DeviceViewModel.IsBusy) or nameof(DeviceViewModel.IsTestMode)
+                           or nameof(DeviceViewModel.Status))
+            PushDeviceToRemote();
+
         // Whether a real spectrometer is attached decides whether the Replay tab can do
         // anything at all, so it is tracked on both properties that can change it.
         if (e.PropertyName is nameof(DeviceViewModel.IsConnected)
@@ -502,18 +532,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (connected)
         {
             _deviceWasConnected = true;
-            _secs.ReportFault(SecsFault.ConnectionLost, set: false);
+            ReportFault(SecsFault.ConnectionLost, set: false);
         }
         else if (_deviceWasConnected)
         {
-            _secs.ReportFault(SecsFault.ConnectionLost, set: true, detail: device.StatusText);
+            ReportFault(SecsFault.ConnectionLost, set: true, detail: device.StatusText);
         }
 
         bool error = device.Status == Aqst.OesSpectrometer.Models.DeviceConnectionStatus.Error;
         if (error != _deviceInError)
         {
             _deviceInError = error;
-            _secs.ReportFault(SecsFault.AcquisitionError, error, device.StatusMessage ?? device.StatusText);
+            ReportFault(SecsFault.AcquisitionError, error, device.StatusMessage ?? device.StatusText);
         }
     }
 
@@ -649,6 +679,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var trendRetention = TimeSpan.FromMinutes(TrendRetentionMinutes);
         WavelengthTrend.SetRetention(trendRetention);
         LeakMonitor.SetRetention(trendRetention);
+        ConfigureRemoteApi();   // hot-applied: the listener restarts on a port or switch change
         StatusMessage = "Apply: parameters pushed to connected devices and logger.";
         _systemLogger.LogSystemEvent(LogSeverity.Information, "ApplyAll",
             "User pushed configuration to devices and logger",
@@ -680,6 +711,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // real, already-confirmed leak isn't silently cleared (operator must Acknowledge).
         LeakMonitor.ResetTrend();
         _leakMonitorEngine.ResetRuntimeState(clearAlarms: false);
+        _remote.OnRuntimeReset("Reset Run on the Monitor tab", clearAlarms: false);
 
         StatusMessage = "Reset: a new log file opens on the next above-threshold frame; trends cleared.";
         _systemLogger.LogSystemEvent(LogSeverity.Information, "ExperimentReset",
@@ -706,6 +738,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         Logger.Enabled = AppSettings.DefaultLoggerEnabled;
         Logger.TriggerWavelength = AppSettings.DefaultTriggerWavelengthNm;
         TrendRetentionMinutes = AppSettings.DefaultTrendRetentionMinutes;
+        RemoteApiEnabled = false;
+        RemoteApiPort = RemoteApiSettings.DefaultPort;
         GoldenRunCaptureSeconds = LeakMonitorSettings.DefaultGoldenRunCaptureSeconds;
         StatusMessage = "Defaults loaded — click Apply to push to devices and logger.";
         _systemLogger.LogSystemEvent(LogSeverity.Information, "LoadDefaultsAll",
@@ -733,6 +767,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private void BeginReplayOutput()
     {
+        _remote.SetReplayActive(true);
         // The batch in progress belongs to what ran before the replay: emit it while the
         // prefix is still the ordinary one, so marking first does not file it as replayed.
         _batchTracker.Flush();
@@ -797,6 +832,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private void EndReplayOutput(bool finished)
     {
         if (!_replayOutputActive) return;
+        _remote.SetReplayActive(false);
         // Drop the monitors' live state *before* the recorders are closed and the prefix
         // restored. The replay's last frames leave an EMA, a confirmation timer and possibly a
         // latched alarm behind; the first synthetic frame after teardown then opens a session
@@ -1000,6 +1036,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         SimulationCsvPath = _replay.FilePath, // keep the Replay tab's recording selection
         ReplaySpeed = _replay.Speed,
         Secs = Secs.ToSettings(),   // the SECS tab has its own Save; this preserves it here
+        RemoteApi = _remoteApi.Clone(),
     };
 
     private void SaveSettings()
@@ -1187,6 +1224,70 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     // The program never deletes measurement data. An expired day folder is compressed into
     // a sibling DD.zip — the rows stay recoverable with any unzip tool — which is what makes
     // it safe to run unattended on a production machine. See DataRetentionSettings.
+
+    // --- Remote API ---------------------------------------------------------------------
+
+    /// <summary>Whether the Remote API listens. Engineer-editable; takes effect on Apply.</summary>
+    public bool RemoteApiEnabled
+    {
+        get => _remoteApi.Enabled;
+        set { if (_remoteApi.Enabled != value) { _remoteApi.Enabled = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>Port on localhost, clamped to 1024–65535. Takes effect on Apply.</summary>
+    public int RemoteApiPort
+    {
+        get => _remoteApi.Port;
+        set
+        {
+            int clamped = Math.Clamp(value, RemoteApiSettings.MinPort, RemoteApiSettings.MaxPort);
+            if (_remoteApi.Port != clamped) _remoteApi.Port = clamped;
+            OnPropertyChanged();   // also when clamped, so the box shows the value in force
+        }
+    }
+
+    /// <summary>"Off", "Listening on …", or why it is not listening.</summary>
+    public string RemoteApiStatusText => _remote.StatusText;
+
+    private void ConfigureRemoteApi()
+    {
+        string before = _remote.StatusText;
+        _remote.Configure(_remoteApi);
+        OnPropertyChanged(nameof(RemoteApiStatusText));
+        if (_remote.StatusText != before)
+            _systemLogger.LogSystemEvent(
+                _remoteApi.Enabled && !_remote.IsListening ? LogSeverity.Warning : LogSeverity.Information,
+                "RemoteApiConfigured", $"Remote API: {_remote.StatusText}",
+                related: $"Enabled={_remoteApi.Enabled},Port={_remoteApi.Port}");
+    }
+
+    /// <summary>Stored golden runs and the active one, read on the UI thread — the list is
+    /// edited there, and the capture event that also calls this arrives on the acquisition one.</summary>
+    private void PushGoldenRunsToRemote()
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(PushGoldenRunsToRemote);
+            return;
+        }
+        var s = _leakMonitorEngine.Settings;
+        _remote.OnGoldenRuns(s.GoldenRuns.ToList(), s.ActiveGoldenRun);
+    }
+
+    private void PushDeviceToRemote()
+    {
+        if (_devices is not { Count: > 0 }) return;
+        var d = _devices[0];
+        _remote.OnDeviceState(new RemoteDeviceState(d.IsConnected, d.IsAcquiring, d.IsBusy,
+                                                    d.IsTestMode, d.StatusText ?? ""));
+    }
+
+    /// <summary>An equipment fault, to both the SECS host and the Remote API.</summary>
+    private void ReportFault(SecsFault fault, bool set, string? detail = null)
+    {
+        _secs.ReportFault(fault, set, detail ?? "");
+        _remote.OnFault(fault, set, detail);
+    }
 
     /// <summary>Whether expired day folders are compressed automatically. Engineer-editable.</summary>
     public bool RetentionEnabled
@@ -1416,6 +1517,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             d.Dispose();
         }
         _secs.Dispose();
+        _remote.Dispose();
         _eapLink.Dispose();
         Recordings.Dispose();
         RatioReview.Dispose();
@@ -1548,7 +1650,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // A tool that is measuring but not recording looks healthy from the host's side, and
         // the gap is only discovered when someone goes looking for the data. Cleared when a
         // writer next opens successfully (OnIntensityFilesChanged).
-        _secs.ReportFault(SecsFault.DataWriteFailure, set: true, detail: e.Message);
+        ReportFault(SecsFault.DataWriteFailure, set: true, detail: e.Message);
     }
 
     /// <summary>
@@ -1655,7 +1757,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (!string.IsNullOrEmpty(opened)) MirrorRunContext(System.IO.Path.GetDirectoryName(opened));
         // Writers opening again is the evidence that whatever stopped the last write is over.
         if (files.Any(f => !string.IsNullOrEmpty(f)))
-            _secs.ReportFault(SecsFault.DataWriteFailure, set: false);
+            ReportFault(SecsFault.DataWriteFailure, set: false);
     }
 
     // --- LeakMonitorEngine → SystemLogger / settings bridges ---
@@ -1679,6 +1781,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             related: $"From={e.OldLevel},To={e.NewLevel}",
             value: e.Timestamp.ToString("O", inv));
         _secs.OnLeakLevelChanged(e.NewLevel);
+        _remote.OnAlarmStateChanged(e);
     }
 
     /// <summary>
