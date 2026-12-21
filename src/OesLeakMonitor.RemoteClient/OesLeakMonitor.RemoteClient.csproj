@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The JSON contract of the Remote API (docs/dev/remote-api-plan.md) and a client for it.
+    netstandard2.0 so an in-house VB.NET program can reference it whether it targets
+    .NET Framework 4.6.2+ or .NET 8; the App references the same project, so the server
+    and the client cannot drift apart on a field name.
+
+    x64 only in Platforms, like every other project here: the solution has no Any CPU
+    configuration, and the assembly itself is platform-neutral IL either way.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Platforms>x64</Platforms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OesLeakMonitor.RemoteClient</RootNamespace>
+    <AssemblyName>OesLeakMonitor.RemoteClient</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+</Project>

@@ -22,6 +22,35 @@ public class AppSettingsDefaultsTests
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
     };
 
+    /// <summary>The Remote API opens a port; an upgrade must not open one nobody asked for.</summary>
+    [Fact]
+    public void FreshSettings_LeaveTheRemoteApiOff()
+    {
+        var settings = new AppSettings();
+
+        Assert.False(settings.RemoteApi.Enabled);
+        Assert.Equal(5180, settings.RemoteApi.Port);
+    }
+
+    [Fact]
+    public void SettingsPredatingTheRemoteApi_LeaveItOff()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("""{"devices":[]}""", OnDisk)!;
+
+        Assert.False(settings.RemoteApi.Enabled);
+        Assert.Equal(5180, settings.RemoteApi.Port);
+    }
+
+    [Fact]
+    public void A_saved_remote_api_section_is_read_back()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(
+            """{"remoteApi":{"enabled":true,"port":6001}}""", OnDisk)!;
+
+        Assert.True(settings.RemoteApi.Enabled);
+        Assert.Equal(6001, settings.RemoteApi.Port);
+    }
+
     [Fact]
     public void FreshSettings_ConnectToHardware_NotTheSyntheticGenerator()
     {
