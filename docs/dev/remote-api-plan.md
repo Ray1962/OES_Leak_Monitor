@@ -1,9 +1,18 @@
 # Remote API — plan
 
-Status: **plan, not implemented.** Decided 2026-12-21 in a design interview (Q1–Q19 below).
-When PR 3 lands this file becomes the component note `docs/dev/remote-api.md` and gets a line
-in CLAUDE.md's component list. A Traditional Chinese copy for people lives at
-`docs/remote-api-plan-zh-TW.md` (+ generated HTML); keep the two in step.
+Status: **implemented** — #158 (read-only), #159 (control), #160 (sample and docs), all merged
+2026-12-21. **This file is the plan as agreed, kept for the record; it is no longer maintained.**
+The current description is the component note `docs/dev/remote-api.md` (what was built, how it
+differs from this plan, and why); the reference for client writers is
+`docs/remote-api-reference-zh-TW.md`. Where this plan and the code disagree, the code and
+`remote-api.md` win. Decided 2026-12-21 in a design interview (Q1–Q19 below). A Traditional
+Chinese copy lives at `docs/remote-api-plan-zh-TW.md` (+ generated HTML).
+
+Differences from this plan, as built: the token setting arrived with PR 2 rather than PR 1;
+`RemoteApiSettings` is in `Remote/`, and `StatusMapper` became `RemoteMapper`; a device command
+already in effect answers 200 instead of an error; `goldenRunCaptureFinished` carries the final
+outcome of a remote capture (`stored`, `onLoss`); `fault` is published only when a fault begins
+or ends.
 
 ## Goal
 

@@ -125,7 +125,9 @@ td code{white-space:nowrap;}
 </nav>
 <main>
 <h1 id="遠端控制-api-計畫--讓外部程式以-json-控制-oes-leak-monitor">遠端控制 API 計畫 — 讓外部程式以 JSON 控制 OES Leak Monitor</h1>
-<blockquote><p>狀態:<strong>計畫,尚未實作。</strong> 2026-12-21 經設計訪談(Q1–Q19)定案。 英文版給維護者與 agent 參考:<a href="dev/remote-api-plan.md"><code>dev/remote-api-plan.md</code></a>。兩份內容相同,改一份要同步改另一份。</p></blockquote>
+<blockquote><p>狀態:<strong>已實作。</strong> #158(唯讀)、#159(控制)、#160(範例與文件)已於 2026-12-21 合併。 <strong>本文件保留當初定案的計畫作為紀錄,不再更新。</strong> 實際做出來的樣子、與計畫的差異和原因,見 <code>dev/remote-api.md</code>; 給撰寫控制程式同仁的參考手冊是 <a href="remote-api-reference-zh-TW.md"><code>remote-api-reference-zh-TW.md</code></a>。計畫與程式不一致時,以程式和這兩份文件為準。</p>
+<p>與計畫不同之處:token 設定在 PR 2 才加入;裝置已在要求的狀態時,指令直接回 200 而非錯誤; 遠端擷取 GR 的最終結果(<code>stored</code>、<code>onLoss</code>)放在同一個 <code>goldenRunCaptureFinished</code> 事件;<code>fault</code> 只在故障開始或結束時送出。</p>
+<p>2026-12-21 經設計訪談(Q1–Q19)定案。英文版:<a href="dev/remote-api-plan.md"><code>dev/remote-api-plan.md</code></a>。</p></blockquote>
 <h2 id="1-目標">1. 目標</h2>
 <p>讓<strong>同一台 PC 上</strong>、我們自己用 <strong>VB.NET</strong> 寫的程式,能跑完一次測漏流程 (連線 → 開始量測 → 擷取或選擇 Golden Run → 監看警報 → 停止), 並以 <strong>JSON</strong> 取得 App 的狀態與結果。</p>
 <p>這是第一個能讓 UI 以外的東西<strong>動作</strong>的介面。SECS 刻意保持唯讀 (「information, not control」,見 <code>dev/secs-interface.md</code>),這點不變,Remote API 也不改動它。 這裡之所以可以開放控制,靠的是一個明確的 <strong>Local / Remote 交接</strong>:操作員隨時都能把控制權拿回來。</p>

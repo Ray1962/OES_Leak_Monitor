@@ -1,7 +1,13 @@
 # 遠端控制 API 計畫 — 讓外部程式以 JSON 控制 OES Leak Monitor
 
-> 狀態:**計畫,尚未實作。** 2026-12-21 經設計訪談(Q1–Q19)定案。
-> 英文版給維護者與 agent 參考:[`dev/remote-api-plan.md`](dev/remote-api-plan.md)。兩份內容相同,改一份要同步改另一份。
+> 狀態:**已實作。** #158(唯讀)、#159(控制)、#160(範例與文件)已於 2026-12-21 合併。
+> **本文件保留當初定案的計畫作為紀錄,不再更新。** 實際做出來的樣子、與計畫的差異和原因,見 `dev/remote-api.md`;
+> 給撰寫控制程式同仁的參考手冊是 [`remote-api-reference-zh-TW.md`](remote-api-reference-zh-TW.md)。計畫與程式不一致時,以程式和這兩份文件為準。
+>
+> 與計畫不同之處:token 設定在 PR 2 才加入;裝置已在要求的狀態時,指令直接回 200 而非錯誤;
+> 遠端擷取 GR 的最終結果(`stored`、`onLoss`)放在同一個 `goldenRunCaptureFinished` 事件;`fault` 只在故障開始或結束時送出。
+>
+> 2026-12-21 經設計訪談(Q1–Q19)定案。英文版:[`dev/remote-api-plan.md`](dev/remote-api-plan.md)。
 
 ## 1. 目標
 
