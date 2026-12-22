@@ -257,8 +257,15 @@ public sealed class BaselineBuilderViewModel : INotifyPropertyChanged
 
         Busy = true;
         var settings = _engine.Settings;
-        var lookup = WavelengthCalibration.Build(settings.WavelengthCorrections);
-        var defs = settings.Ratios.Select(d => WavelengthCalibration.Correct(d, lookup)).ToList();
+        // Corrections follow the factory axis; a recording on the calibrated axis is measured at
+        // the catalog wavelengths, as live frames on it are (#166).
+        List<RatioDefinition> DefinitionsFor(bool calibratedAxis)
+        {
+            var lookup = WavelengthCalibration.LookupFor(settings.WavelengthCorrections, calibratedAxis);
+            return settings.Ratios.Select(d => WavelengthCalibration.Correct(d, lookup)).ToList();
+        }
+        var factoryDefs = DefinitionsFor(calibratedAxis: false);
+        var calibratedDefs = DefinitionsFor(calibratedAxis: true);
         var gate = new PlasmaGate(_logger.ToSettings());
         // The same classifier the engine runs, built from the same settings, so a recording is
         // judged to be the process the tool would have called it. Null when the site has not
@@ -282,6 +289,9 @@ public sealed class BaselineBuilderViewModel : INotifyPropertyChanged
                 {
                     var scan = await Task.Run(() =>
                     {
+                        string? calibration;
+                        using (var header = file.Recording.OpenText())
+                            calibration = RecordingAxis.CalibrationOf(header);
                         using var reader = file.Recording.OpenText();
                         var parsed = RecordingCsvParser.ReadFull(reader, ct)
                             ?? throw new InvalidOperationException("not a full-spectrum recording");
@@ -290,8 +300,9 @@ public sealed class BaselineBuilderViewModel : INotifyPropertyChanged
                         // the CSV itself proves.
                         var acq = AcquisitionSidecar.TryRead(file.Recording);
                         return BaselineBuilder.Scan(file.Recording.FilePath, file.FileName,
-                            file.Recording.SessionStart, parsed, defs, gate, acq, null, ct,
-                            classifier);
+                            file.Recording.SessionStart, parsed,
+                            calibration is null ? factoryDefs : calibratedDefs, gate, acq, null, ct,
+                            classifier, calibratedAxis: calibration is not null);
                     }, ct);
 
                     file.Scan = scan;

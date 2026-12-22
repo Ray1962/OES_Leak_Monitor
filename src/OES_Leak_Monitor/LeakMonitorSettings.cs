@@ -294,6 +294,15 @@ public sealed class AcquisitionFingerprint
     public double AxisStartNm { get; set; }
     public double AxisEndNm { get; set; }
 
+    /// <summary>
+    /// The capture ran on the instrument's published calibrated axis rather than its factory axis
+    /// (#166). Every capture before that issue was on the factory axis, and a fingerprint without
+    /// the field reads as false — which is exactly that. Only the kind of axis is recorded, not
+    /// which calibration: a recalibration keeps the axis on the true wavelengths, so it must not
+    /// cost a Golden Run (the same reason <see cref="LineRegion.WindowKey"/> leaves out the centre).
+    /// </summary>
+    public bool CalibratedAxis { get; set; }
+
     public AcquisitionFingerprint Clone() => (AcquisitionFingerprint)MemberwiseClone();
 
     /// <summary>
@@ -330,16 +339,25 @@ public sealed class AcquisitionFingerprint
         }
         // Axis fields are 0 on a fingerprint recorded before a frame was seen — don't report
         // "0 → 1891" as a change the operator made.
+        // The axis kind needs only this side to have seen a frame: a stored fingerprint from before
+        // the axis fields existed was taken on the factory axis all the same (#166).
+        if (AxisLength > 0)
+            Cmp("wavelength axis", AxisKind(CalibratedAxis), AxisKind(other.CalibratedAxis));
         if (AxisLength > 0 && other.AxisLength > 0)
         {
             Cmp("axis points", AxisLength, other.AxisLength);
-            if (Math.Abs(AxisStartNm - other.AxisStartNm) > 0.05 ||
-                Math.Abs(AxisEndNm - other.AxisEndNm) > 0.05)
+            // Two calibrated axes both sit on the true wavelengths; where their ends fall moves
+            // with each recalibration and says nothing about the lines.
+            if (!(CalibratedAxis && other.CalibratedAxis) &&
+                (Math.Abs(AxisStartNm - other.AxisStartNm) > 0.05 ||
+                 Math.Abs(AxisEndNm - other.AxisEndNm) > 0.05))
                 diffs.Add($"axis {other.AxisStartNm:0.#}–{other.AxisEndNm:0.#} → " +
                           $"{AxisStartNm:0.#}–{AxisEndNm:0.#} nm");
         }
         return string.Join(", ", diffs);
     }
+
+    private static string AxisKind(bool calibrated) => calibrated ? "calibrated" : "factory";
 }
 
 /// <summary>Minimum intensity of one reference line that counts as "plasma on", measured from

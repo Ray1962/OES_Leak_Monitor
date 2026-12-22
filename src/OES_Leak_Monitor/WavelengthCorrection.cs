@@ -74,6 +74,17 @@ public static class WavelengthCalibration
         return map;
     }
 
+    /// <summary>
+    /// The lookup for frames on one kind of axis: <see cref="Build"/> on the factory axis, empty on
+    /// the published calibrated axis. Corrections follow the factory axis's drift; a calibrated
+    /// axis already sits on the true wavelengths, so adding them there would push every corrected
+    /// line off by as much as they were meant to fix (#166). The one place that rule lives — the
+    /// engine, the Baseline Builder and Replay all go through it.
+    /// </summary>
+    public static Dictionary<(string Species, double Wl), double> LookupFor(
+        IEnumerable<WavelengthCorrection>? corrections, bool calibratedAxis) =>
+        calibratedAxis ? new() : Build(corrections);
+
     /// <summary>Returns a corrected clone of <paramref name="region"/>: its <c>CenterNm</c> shifted
     /// by the offset matching <c>(region species, region CenterNm)</c>, or an unshifted clone when
     /// no correction applies.</summary>

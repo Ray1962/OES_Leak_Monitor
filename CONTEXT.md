@@ -192,6 +192,18 @@ different units and are not comparable.
 **Correction (wavelength)**:
 An additive offset applied to a catalog line's wavelength to follow axis drift. It is a
 property of the line, so correcting it once re-aligns every place that line is used.
+Corrections follow the **factory axis**: frames on the **calibrated axis** are measured
+without them.
+
+**Factory axis**:
+The wavelength axis the spectrometer reports from its own factory coefficients. It drifts,
+which is what corrections follow. Every frame is on it unless calibration is applied.
+
+**Calibrated axis**:
+The wavelength axis of an instrument's published calibration (written by
+OES_WavelengthCalibrator, named `{serial}/{folder}`), applied when `applyWavelengthCalibration`
+is on. It sits on the true wavelengths, so lines are measured at their catalog wavelengths. A
+Golden Run records which of the two axes it was captured on, not which calibration.
 
 **User line**:
 A site's own emission line, layered over the fixed built-in catalog. It always carries a

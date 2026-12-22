@@ -48,6 +48,16 @@ public sealed class AppSettings : IJsonOnDeserialized
     };
     public AccessControlConfig AccessControl { get; set; } = new();
 
+    /// <summary>
+    /// Put the device's frames on its published wavelength calibration
+    /// (<c>%ProgramData%\Aqst\WavelengthCalibration</c>, written by OES_WavelengthCalibrator) when
+    /// one fits. <b>Off by default</b>, unlike DualOes: the calibrated axis moves every line window,
+    /// so the Golden Run and the leak-rate calibration have to be redone when it is turned on
+    /// (#166). On a calibrated axis the wavelength corrections are not applied. No editor: set it
+    /// in settings.json and restart.
+    /// </summary>
+    public bool ApplyWavelengthCalibration { get; set; }
+
     /// <summary>Actinometry leak-monitoring model configuration and Golden Run baselines.</summary>
     public LeakMonitorSettings LeakMonitor { get; set; } = LeakMonitorSettings.CreateDefault();
 

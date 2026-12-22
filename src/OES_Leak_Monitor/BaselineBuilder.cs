@@ -214,17 +214,20 @@ public static class BaselineBuilder
     public const double WholeRecordingFraction = 0.95;
 
     /// <summary>Re-extracts one parsed recording through the current ratio set.</summary>
+    /// <param name="calibratedAxis">The recording is on the published calibrated axis
+    /// (<see cref="RecordingAxis"/>); <paramref name="correctedDefs"/> must then carry no
+    /// wavelength corrections (<see cref="WavelengthCalibration.LookupFor"/>).</param>
     public static RecordingScan Scan(string path, string displayName, DateTime startLocal,
         FullRecording rec, IReadOnlyList<RatioDefinition> correctedDefs, PlasmaGate? gate,
         AcquisitionFingerprint? sidecar, IProgress<double>? progress, CancellationToken ct,
-        ProcessClassifier? classifier = null)
+        ProcessClassifier? classifier = null, bool calibratedAxis = false)
     {
         if (rec is null) throw new ArgumentNullException(nameof(rec));
         var frames = new float[rec.FrameCount][];
         var el = new double[rec.FrameCount];
         for (int i = 0; i < rec.FrameCount; i++) { frames[i] = rec.Intensities[i]; el[i] = rec.ElapsedSec[i]; }
         return Scan(path, displayName, startLocal, rec.Wavelengths, frames, el,
-                    correctedDefs, gate, sidecar, progress, ct, classifier);
+                    correctedDefs, gate, sidecar, progress, ct, classifier, calibratedAxis);
     }
 
     /// <summary>
@@ -235,7 +238,7 @@ public static class BaselineBuilder
         float[] wavelengths, IReadOnlyList<float[]> frames, IReadOnlyList<double> elapsedSec,
         IReadOnlyList<RatioDefinition> correctedDefs, PlasmaGate? gate,
         AcquisitionFingerprint? sidecar, IProgress<double>? progress, CancellationToken ct,
-        ProcessClassifier? classifier = null)
+        ProcessClassifier? classifier = null, bool calibratedAxis = false)
     {
         if (frames is null) throw new ArgumentNullException(nameof(frames));
         if (correctedDefs is null) throw new ArgumentNullException(nameof(correctedDefs));
@@ -311,6 +314,7 @@ public static class BaselineBuilder
         acquisition.AxisLength = axis.Length;
         acquisition.AxisStartNm = axis.Length > 0 ? axis[0] : 0;
         acquisition.AxisEndNm = axis.Length > 0 ? axis[^1] : 0;
+        acquisition.CalibratedAxis = calibratedAxis;
 
         return new RecordingScan
         {
@@ -395,6 +399,17 @@ public static class BaselineBuilder
         options ??= new BaselineBuildOptions();
 
         if (picks.Count == 0) return Refused("No recordings selected.", options);
+
+        // A factory-axis and a calibrated-axis recording put every window on different pixels, and
+        // only one of them took the wavelength corrections (#166). Said on its own because the
+        // generic axis message below would only show two sets of numbers.
+        var factory = picks.FirstOrDefault(p => !p.Scan.Acquisition.CalibratedAxis).Scan;
+        var calibrated = picks.FirstOrDefault(p => p.Scan.Acquisition.CalibratedAxis).Scan;
+        if (factory is not null && calibrated is not null)
+            return Refused($"{factory.DisplayName} is on the factory wavelength axis and " +
+                           $"{calibrated.DisplayName} on the calibrated one. Their windows fall on " +
+                           "different pixels, so a baseline pooled across them would match neither. " +
+                           "Tick recordings of one kind.", options);
 
         // Two recordings on different wavelength axes are not two measurements of the same thing:
         // every extraction window falls on different pixels. Refuse rather than pool them.

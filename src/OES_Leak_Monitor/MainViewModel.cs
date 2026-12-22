@@ -212,6 +212,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // Devices exist now, so the persisted per-device parameters can be applied. (The
         // settings themselves were loaded above, before the review tabs were built.)
         ApplySettingsToDevices(settings);
+        // No editor for it: kept as loaded so Save writes it back, and read again on restart.
+        _applyWavelengthCalibration = settings.ApplyWavelengthCalibration;
+        var corrector = _applyWavelengthCalibration
+            ? new WavelengthAxisCorrector(new WavelengthCalibrationStore())
+            : null;
+        foreach (var d in _devices) d.WavelengthCorrector = corrector;
 
         // Restore the last-used replay recording (if it still exists on disk). Loading it does
         // not start it — the Replay tab's Play does. A missing/unparseable file leaves test
@@ -307,6 +313,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // The Ratio Setup line pickers annotate each line with its offset, so refresh them
         // when the overlay changes — without reloading rows, which would drop unsaved edits.
         WavelengthCorrection.CorrectionsSaved += (_, _) => RatioSetup.RefreshCorrections();
+        WavelengthCorrection.ShowAxis(_applyWavelengthCalibration, calibration: null);
+        // From the engine, not the device: the engine follows the frames it judges, so a replayed
+        // recording of the other kind is shown as the axis the corrections were (not) applied to.
+        _leakMonitorEngine.WavelengthAxisChanged += (_, calibration) =>
+            _dispatcher.BeginInvoke(() => WavelengthCorrection.ShowAxis(_applyWavelengthCalibration, calibration));
         // A saved user line is usable at once — the catalog is not something the running engine
         // computes with, so unlike a correction it needs no acquisition restart. Push it into
         // the Ratio Setup pickers rather than making the operator find that out by restarting.
@@ -1101,7 +1112,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ReplaySpeed = _replay.Speed,
         Secs = Secs.ToSettings(),   // the SECS tab has its own Save; this preserves it here
         RemoteApi = _remoteApi.Clone(),
+        ApplyWavelengthCalibration = _applyWavelengthCalibration,
     };
+
+    /// <summary>Whether frames go onto the published calibrated axis (#166); see <see cref="AppSettings.ApplyWavelengthCalibration"/>.</summary>
+    private readonly bool _applyWavelengthCalibration;
 
     private void SaveSettings()
     {

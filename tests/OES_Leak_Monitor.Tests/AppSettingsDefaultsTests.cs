@@ -52,6 +52,19 @@ public class AppSettingsDefaultsTests
         Assert.Equal(6001, settings.RemoteApi.Port);
     }
 
+    /// <summary>
+    /// Applying the published wavelength calibration moves every line window, so it is only
+    /// turned on together with a new Golden Run (#166) — an upgrade must not do it on its own.
+    /// </summary>
+    [Fact]
+    public void FreshSettings_And_SettingsPredatingIt_LeaveTheWavelengthCalibrationOff()
+    {
+        Assert.False(new AppSettings().ApplyWavelengthCalibration);
+        Assert.False(JsonSerializer.Deserialize<AppSettings>("""{"devices":[]}""", OnDisk)!.ApplyWavelengthCalibration);
+        Assert.True(JsonSerializer.Deserialize<AppSettings>(
+            """{"applyWavelengthCalibration":true}""", OnDisk)!.ApplyWavelengthCalibration);
+    }
+
     [Fact]
     public void FreshSettings_ConnectToHardware_NotTheSyntheticGenerator()
     {
