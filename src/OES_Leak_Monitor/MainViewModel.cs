@@ -314,6 +314,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         // when the overlay changes — without reloading rows, which would drop unsaved edits.
         WavelengthCorrection.CorrectionsSaved += (_, _) => RatioSetup.RefreshCorrections();
         WavelengthCorrection.ShowAxis(_applyWavelengthCalibration, calibration: null);
+        // From the engine, not the device: the engine follows the frames it judges, so a replayed
+        // recording of the other kind is shown as the axis the corrections were (not) applied to.
+        _leakMonitorEngine.WavelengthAxisChanged += (_, calibration) =>
+            _dispatcher.BeginInvoke(() => WavelengthCorrection.ShowAxis(_applyWavelengthCalibration, calibration));
         // A saved user line is usable at once — the catalog is not something the running engine
         // computes with, so unlike a correction it needs no acquisition restart. Push it into
         // the Ratio Setup pickers rather than making the operator find that out by restarting.
@@ -519,9 +523,6 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (e.PropertyName is nameof(DeviceViewModel.IsConnected)
                            or nameof(DeviceViewModel.Status))
             ReportDeviceHealthToSecs();
-
-        if (e.PropertyName == nameof(DeviceViewModel.WavelengthCalibrationVersion) && sender is DeviceViewModel cal)
-            WavelengthCorrection.ShowAxis(_applyWavelengthCalibration, cal.WavelengthCalibrationVersion);
 
         if (e.PropertyName != nameof(DeviceViewModel.IsAcquiring)) return;
         if (sender is not DeviceViewModel d) return;

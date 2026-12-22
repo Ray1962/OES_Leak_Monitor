@@ -371,14 +371,14 @@ public sealed class LeakMonitorEngine : IDisposable
 
     private AcquisitionFingerprint? _acquisition;
     private string _acquisitionWarning = "";  // "" when the active baseline still applies
+    private string _acquisitionWarned = "";   // last warning logged, so it is logged once
 
     /// <summary>
     /// The frames arriving are on the instrument's published calibrated axis (#166). Wavelength
     /// corrections follow the factory axis's drift, so they apply only while this is false.
-    /// Written only by <see cref="ProcessSample"/>, which a single acquisition thread calls.
+    /// Changed only by <see cref="FollowAxisKind"/>, under the lock.
     /// </summary>
     private volatile bool _calibratedAxis;
-    private string _acquisitionWarned = "";   // last warning logged, so it is logged once
     private LeakRateEstimator? _estimator;   // built from the active calibration, or null
     private CalibrationStatus _calStatus = CalibrationStatus.NotCalibrated;
     private LeakAlarmLevel _overall = LeakAlarmLevel.Idle;
@@ -1173,6 +1173,13 @@ public sealed class LeakMonitorEngine : IDisposable
     /// reports the outcome to the operator sees the new baseline already applied.</summary>
     public event EventHandler<GoldenRunCaptureResult>? GoldenRunCaptureFinished;
 
+    /// <summary>
+    /// The frames moved between the factory and the calibrated wavelength axis (#166). The
+    /// argument is the calibration <c>{serial}/{folder}</c>, or null for the factory axis. Raised
+    /// on the acquisition thread; it follows the frames the engine judges, replayed ones included.
+    /// </summary>
+    public event EventHandler<string?>? WavelengthAxisChanged;
+
     /// <summary>Raised when a leak-rate calibration point finishes averaging. The host collects
     /// these across leak elements and fits them into a <see cref="LeakCalibration"/>.</summary>
     public event EventHandler<LeakCalPoint>? CalibrationPointCaptured;
@@ -1741,7 +1748,13 @@ public sealed class LeakMonitorEngine : IDisposable
     /// that was redefined, disabled or removed — there the alarm referred to a measurement that
     /// no longer exists.</para>
     /// </summary>
-    public void ReloadRatios()
+    public void ReloadRatios() => ReloadRatios(previousLookup: null);
+
+    /// <param name="previousLookup">The wavelength corrections the regions were built with, when
+    /// the reload is only a change of axis kind (#166): a ratio whose settings would still give the
+    /// previous region under them measures the same line, so its latch carries over even though
+    /// its centre moved by the correction.</param>
+    private void ReloadRatios(Dictionary<(string Species, double Wl), double>? previousLookup)
     {
         RatioSlotTable? identityChanged;
         lock (_gate)
@@ -1767,7 +1780,10 @@ public sealed class LeakMonitorEngine : IDisposable
                 var mon = _monitors.FirstOrDefault(m => m.Key == key);
                 previousDefs.TryGetValue(key, out var before);
                 _defs.TryGetValue(key, out var after);
-                if (mon is not null && after is { Enabled: true } && (before?.MeasuresSameAs(after) ?? false))
+                var setting = previousLookup is null ? null : _settings.Ratios.FirstOrDefault(d => d.Key == key);
+                bool sameLine = (before?.MeasuresSameAs(after) ?? false) ||
+                                (setting is not null && WavelengthCalibration.Correct(setting, previousLookup!).MeasuresSameAs(before));
+                if (mon is not null && after is { Enabled: true } && sameLine)
                 {
                     mon.RestoreLatchedAlarm(paths);
                 }
@@ -1805,15 +1821,25 @@ public sealed class LeakMonitorEngine : IDisposable
     /// Switches the ratios' regions between corrected and catalog wavelengths when the frames move
     /// between the factory and the calibrated axis — on connect with calibration applied, or when
     /// a replay of the other kind starts. Rebuilt like an acquisition restart, so latches carry
-    /// over and the host hears CEID 507 if a slot's wavelength changed. Called outside the lock:
-    /// <see cref="ReloadRatios"/> raises its events after releasing it.
+    /// over (the line is the same, only its correction differs) and the host hears CEID 507 if a
+    /// slot's wavelength changed. A Golden Run or calibration-point capture in progress is ended
+    /// unstored: its frames would straddle two axes. Called outside the lock:
+    /// <see cref="ReloadRatios"/> and the capture result raise their events after releasing it.
     /// </summary>
     private void FollowAxisKind(string? calibration)
     {
         bool calibrated = calibration is not null;
         if (calibrated == _calibratedAxis) return;
-        _calibratedAxis = calibrated;
-        bool corrected = WavelengthCalibration.Build(_settings.WavelengthCorrections).Count > 0;
+        bool corrected;
+        Dictionary<(string Species, double Wl), double> previousLookup;
+        GoldenRunCaptureResult? abandoned;
+        lock (_gate)
+        {
+            previousLookup = CorrectionLookup();
+            _calibratedAxis = calibrated;
+            corrected = WavelengthCalibration.Build(_settings.WavelengthCorrections).Count > 0;
+            abandoned = AbandonCapturesOnAxisChange(calibrated);
+        }
         _log?.LogSystemEvent(LogSeverity.Information, "LeakMonitorWavelengthAxis",
             calibrated
                 ? $"Frames are on the calibrated wavelength axis {calibration}" +
@@ -1821,7 +1847,42 @@ public sealed class LeakMonitorEngine : IDisposable
                 : "Frames are on the factory wavelength axis" +
                   (corrected ? ": wavelength corrections are applied." : "."),
             value: calibration ?? "factory");
-        if (corrected) ReloadRatios();
+        if (corrected) ReloadRatios(previousLookup);
+        if (abandoned is not null) GoldenRunCaptureFinished?.Invoke(this, abandoned);
+        WavelengthAxisChanged?.Invoke(this, calibration);
+    }
+
+    /// <summary>
+    /// Ends the captures in progress when the axis kind changes: before the change and after it
+    /// every window falls on different pixels, so neither a baseline nor a calibration point
+    /// pooled across it measures one thing. Returns the Golden Run result to report, or null.
+    /// Caller holds <see cref="_gate"/>.
+    /// </summary>
+    private GoldenRunCaptureResult? AbandonCapturesOnAxisChange(bool calibrated)
+    {
+        string why = $"The wavelength axis changed to the {(calibrated ? "calibrated" : "factory")} " +
+                     "axis during the capture, so its frames do not measure one thing.";
+        if (_calCapturing)
+        {
+            _calCapturing = false;
+            _log?.LogSystemEvent(LogSeverity.Warning, "LeakCalibrationCaptureAbandoned",
+                $"Calibration point “{_calLabel}” was not captured. {why} Capture it again.");
+        }
+        if (!_capturing) return null;
+        _capturing = false;
+        _log?.LogSystemEvent(LogSeverity.Warning, "GoldenRunCaptureAbandoned",
+            $"Golden Run “{_captureName}” was discarded. {why} Capture it again. " +
+            $"The active baseline is unchanged ({_settings.ActiveGoldenRun ?? "none"}).",
+            related: $"GoldenRun={_captureName}");
+        return new GoldenRunCaptureResult
+        {
+            Run = new GoldenRun { Name = _captureName, CapturedUtc = DateTime.UtcNow },
+            Accepted = false,
+            Rejected = _defs.Values.Where(d => d.Enabled)
+                .Select(d => new GoldenRunRatioRejection { Key = d.Key, DisplayName = d.DisplayName, Reason = why })
+                .ToList(),
+            ActiveGoldenRun = _settings.ActiveGoldenRun,
+        };
     }
 
     private GoldenRunCaptureResult FinalizeCapture()

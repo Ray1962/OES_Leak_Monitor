@@ -115,7 +115,9 @@ public class RecordedAxisTests
             Timestamp = DateTime.Now, Wavelengths = new float[] { 400f, 400.5f, 401f },
             Intensities = new float[] { 1f, 1f, 1f }, SerialNumber = "TEST", IsSimulated = true,
         };
-        for (int i = 0; i < 200; i++)
+        // Replay runs on the wall clock; ten seconds leaves a slow CI agent plenty of room.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
         {
             var tick = src.Advance(device);
             if (tick.Frames.Count > 0) return tick.Frames[0];

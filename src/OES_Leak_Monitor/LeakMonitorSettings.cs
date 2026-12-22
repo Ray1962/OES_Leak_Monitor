@@ -339,10 +339,13 @@ public sealed class AcquisitionFingerprint
         }
         // Axis fields are 0 on a fingerprint recorded before a frame was seen — don't report
         // "0 → 1891" as a change the operator made.
+        // The axis kind needs only this side to have seen a frame: a stored fingerprint from before
+        // the axis fields existed was taken on the factory axis all the same (#166).
+        if (AxisLength > 0)
+            Cmp("wavelength axis", AxisKind(CalibratedAxis), AxisKind(other.CalibratedAxis));
         if (AxisLength > 0 && other.AxisLength > 0)
         {
             Cmp("axis points", AxisLength, other.AxisLength);
-            Cmp("wavelength axis", AxisKind(CalibratedAxis), AxisKind(other.CalibratedAxis));
             // Two calibrated axes both sit on the true wavelengths; where their ends fall moves
             // with each recalibration and says nothing about the lines.
             if (!(CalibratedAxis && other.CalibratedAxis) &&

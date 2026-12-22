@@ -97,7 +97,135 @@ public class CalibratedAxisTests
 
         engine.ProcessSample(Frame(calibrated: true));
 
-        Assert.Contains("wavelength axis factory → calibrated", last!.AcquisitionWarning);
+        Assert.NotNull(last);
+        Assert.Contains("wavelength axis factory → calibrated", last.AcquisitionWarning);
+    }
+
+    [Fact]
+    public void A_stored_fingerprint_without_the_axis_kind_reads_as_the_factory_axis()
+    {
+        // As written before #166: no calibratedAxis key, and before the axis fields too.
+        var stored = System.Text.Json.JsonSerializer.Deserialize<AcquisitionFingerprint>(
+            """{"integrationTimeMs":10,"averageCount":1}""",
+            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase })!;
+        var live = new AcquisitionFingerprint
+        {
+            IntegrationTimeMs = 10, AverageCount = 1,
+            AxisLength = 1401, AxisStartNm = 200, AxisEndNm = 900, CalibratedAxis = true,
+        };
+
+        Assert.False(stored.CalibratedAxis);
+        Assert.Equal("wavelength axis factory → calibrated", live.Differences(stored));
+    }
+
+    // --- switching axis while judging or capturing ----------------------------
+
+    private const double Line = 350.0;
+
+    /// <summary>A frame on a 0.5 nm axis from 300 nm whose 348–352 nm band reads <paramref name="level"/>,
+    /// wide enough that the corrected and the catalog window both see it.</summary>
+    private static SpectrumSample LineFrame(double seconds, double level, bool calibrated)
+    {
+        const int n = 1000;
+        var wl = new float[n];
+        var inten = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            wl[i] = (float)(300.0 + i * 0.5);
+            inten[i] = Math.Abs(wl[i] - Line) <= 2.0 ? (float)level : 1000f + (i % 2 == 0 ? 1f : -1f);
+        }
+        var t = Epoch.AddSeconds(seconds);
+        return calibrated
+            ? new CalibratedSpectrumSample
+            {
+                Timestamp = t, Wavelengths = wl, Intensities = inten, SerialNumber = "OS361AC55018866",
+                IsSimulated = true, WavelengthCalibration = Calibration,
+            }
+            : new SpectrumSample
+            {
+                Timestamp = t, Wavelengths = wl, Intensities = inten, SerialNumber = "OS361AC55018866",
+                IsSimulated = true,
+            };
+    }
+
+    /// <summary>One alarm ratio on N2 350 nm, corrected by +0.5 nm on the factory axis.</summary>
+    private static LeakMonitorEngine LineEngine()
+    {
+        var settings = new LeakMonitorSettings { Enabled = true, SuppressAlarmsInTestMode = false, RequireTwoForAlarm = false };
+        settings.WavelengthCorrections.Add(new WavelengthCorrection { Species = "N2", WavelengthNm = Line, OffsetNm = 0.5 });
+        settings.Ratios.Add(new RatioDefinition
+        {
+            Key = "R", DisplayName = "R", Enabled = true, Role = RatioRole.Alarm,
+            MonitorMode = MonitorMode.AbsoluteIntensity, MinSnr = 0,
+            SigmaWarn = 3, SigmaAlarm = 6, EmaTauSeconds = 0.1, ConfirmSeconds = 2.0,
+            Numerator = new LineRegion { Label = "N2 350.0", CenterNm = Line, HalfWidthNm = 0.5, Mode = LineExtractMode.RawMean },
+            Denominator = new LineRegion { Label = "X 500", CenterNm = 500, HalfWidthNm = 0.5, Mode = LineExtractMode.RawMean },
+        });
+        var engine = new LeakMonitorEngine(settings);
+        engine.ConfigureTrigger(new LoggerSettings
+        {
+            TriggerMode = TriggerMode.SpectrumPercentile, TriggerPercentile = 99, SaveStartThresholdIntensity = 100,
+        });
+        return engine;
+    }
+
+    private static double Feed(LeakMonitorEngine engine, double from, double seconds, double level, bool calibrated)
+    {
+        double t = from;
+        for (; t < from + seconds; t += 0.5) engine.ProcessSample(LineFrame(t, level, calibrated));
+        return t;
+    }
+
+    [Fact]
+    public void A_latched_alarm_survives_the_switch_to_the_calibrated_axis()
+    {
+        using var engine = LineEngine();
+        engine.BeginGoldenRunCapture("b", seconds: 2);
+        double t = Feed(engine, 0, 3, 1000, calibrated: false);
+        t = Feed(engine, t, 4, 2000, calibrated: false);
+        t = Feed(engine, t, 2, 1000, calibrated: false);
+        Assert.True(engine.HasLatchedAlarm);
+        Assert.Equal(350.5, engine.SlotTable.Slot(1)!.SignalWavelengthNm, 6);
+
+        Feed(engine, t, 0.5, 1000, calibrated: true);
+
+        Assert.Equal(350.0, engine.SlotTable.Slot(1)!.SignalWavelengthNm, 6);
+        Assert.True(engine.HasLatchedAlarm);
+    }
+
+    [Fact]
+    public void A_capture_across_a_switch_of_axis_is_discarded_and_says_why()
+    {
+        using var engine = LineEngine();
+        GoldenRunCaptureResult? result = null;
+        engine.GoldenRunCaptureFinished += (_, r) => result = r;
+        LeakMonitorSnapshot? last = null;
+        engine.SampleProcessed += (_, s) => last = s;
+        engine.BeginGoldenRunCapture("across", seconds: 10);
+        double t = Feed(engine, 0, 3, 1000, calibrated: false);
+
+        Feed(engine, t, 0.5, 1000, calibrated: true);
+
+        Assert.NotNull(result);
+        Assert.False(result.Accepted);
+        Assert.Equal("across", result.Run.Name);
+        Assert.Contains("wavelength axis changed", Assert.Single(result.Rejected).Reason);
+        Assert.False(last!.CaptureActive);
+        Assert.DoesNotContain(engine.Settings.GoldenRuns, g => g.Name == "across");
+    }
+
+    [Fact]
+    public void The_engine_says_which_axis_the_frames_it_judges_are_on()
+    {
+        using var engine = LineEngine();
+        var seen = new List<string?>();
+        engine.WavelengthAxisChanged += (_, c) => seen.Add(c);
+
+        double t = Feed(engine, 0, 1, 1000, calibrated: false);
+        t = Feed(engine, t, 1, 1000, calibrated: true);
+        Feed(engine, t, 1, 1000, calibrated: false);
+
+        Assert.Equal(new string?[] { Calibration, null }, seen);
     }
 
     [Fact]
