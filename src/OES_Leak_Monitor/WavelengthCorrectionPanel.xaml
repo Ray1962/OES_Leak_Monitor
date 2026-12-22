@@ -142,6 +142,7 @@
         <!-- Apply-on-restart notice -->
         <Border Grid.Row="3" Background="#FFF6E0" BorderBrush="#E8C870" BorderThickness="1"
                 CornerRadius="4" Padding="10,7" Margin="0,0,0,8">
+            <StackPanel>
             <TextBlock TextWrapping="Wrap" Foreground="#7A5A10">
                 Each row shifts one catalog <Run FontWeight="Bold">(element, wavelength)</Run> line by
                 a drift offset, and applies to <Run FontWeight="Bold">every</Run> ratio that uses that
@@ -150,6 +151,9 @@
                 <Run FontWeight="Bold">Stop</Run> OES acquisition and press
                 <Run FontWeight="Bold">Start OES</Run> again.
             </TextBlock>
+            <TextBlock Text="{Binding AxisStatus}" TextWrapping="Wrap" Foreground="#7A5A10"
+                       FontWeight="SemiBold" Margin="0,5,0,0"/>
+            </StackPanel>
         </Border>
 
         <!-- Correction table -->

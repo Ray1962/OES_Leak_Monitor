@@ -371,6 +371,13 @@ public sealed class LeakMonitorEngine : IDisposable
 
     private AcquisitionFingerprint? _acquisition;
     private string _acquisitionWarning = "";  // "" when the active baseline still applies
+
+    /// <summary>
+    /// The frames arriving are on the instrument's published calibrated axis (#166). Wavelength
+    /// corrections follow the factory axis's drift, so they apply only while this is false.
+    /// Written only by <see cref="ProcessSample"/>, which a single acquisition thread calls.
+    /// </summary>
+    private volatile bool _calibratedAxis;
     private string _acquisitionWarned = "";   // last warning logged, so it is logged once
     private LeakRateEstimator? _estimator;   // built from the active calibration, or null
     private CalibrationStatus _calStatus = CalibrationStatus.NotCalibrated;
@@ -413,7 +420,7 @@ public sealed class LeakMonitorEngine : IDisposable
         // objects), so the drift correction never leaks back into settings.json. Any future
         // live mutation of a ratio must therefore write through to _settings.Ratios too.
         ValidateStepJudging();
-        var lookup = WavelengthCalibration.Build(_settings.WavelengthCorrections);
+        var lookup = CorrectionLookup();
         foreach (var def in _settings.Ratios)
         {
             var corrected = WavelengthCalibration.Correct(def, lookup);
@@ -1201,6 +1208,7 @@ public sealed class LeakMonitorEngine : IDisposable
     public void ProcessSample(SpectrumSample sample)
     {
         if (sample is null || _disposed) return;
+        FollowAxisKind(CalibratedSpectrumSample.CalibrationOf(sample));
 
         LeakMonitorSnapshot snap;
         LeakAlarmLevel oldOverall, newOverall;
@@ -1744,7 +1752,7 @@ public sealed class LeakMonitorEngine : IDisposable
             _monitors.Clear();
             _defs.Clear();
             ValidateStepJudging();
-            var lookup = WavelengthCalibration.Build(_settings.WavelengthCorrections);
+            var lookup = CorrectionLookup();
             foreach (var def in _settings.Ratios)
             {
                 var corrected = WavelengthCalibration.Correct(def, lookup);
@@ -1784,6 +1792,37 @@ public sealed class LeakMonitorEngine : IDisposable
     }
 
     // --- internals -----------------------------------------------------------
+
+    /// <summary>
+    /// The wavelength corrections to apply to the ratios' regions: none on a calibrated axis,
+    /// which already sits on the true wavelengths — the corrections would push every corrected
+    /// line off by as much as they were meant to fix (#166).
+    /// </summary>
+    private Dictionary<(string Species, double Wl), double> CorrectionLookup() =>
+        WavelengthCalibration.LookupFor(_settings.WavelengthCorrections, _calibratedAxis);
+
+    /// <summary>
+    /// Switches the ratios' regions between corrected and catalog wavelengths when the frames move
+    /// between the factory and the calibrated axis — on connect with calibration applied, or when
+    /// a replay of the other kind starts. Rebuilt like an acquisition restart, so latches carry
+    /// over and the host hears CEID 507 if a slot's wavelength changed. Called outside the lock:
+    /// <see cref="ReloadRatios"/> raises its events after releasing it.
+    /// </summary>
+    private void FollowAxisKind(string? calibration)
+    {
+        bool calibrated = calibration is not null;
+        if (calibrated == _calibratedAxis) return;
+        _calibratedAxis = calibrated;
+        bool corrected = WavelengthCalibration.Build(_settings.WavelengthCorrections).Count > 0;
+        _log?.LogSystemEvent(LogSeverity.Information, "LeakMonitorWavelengthAxis",
+            calibrated
+                ? $"Frames are on the calibrated wavelength axis {calibration}" +
+                  (corrected ? ": wavelength corrections are not applied." : ".")
+                : "Frames are on the factory wavelength axis" +
+                  (corrected ? ": wavelength corrections are applied." : "."),
+            value: calibration ?? "factory");
+        if (corrected) ReloadRatios();
+    }
 
     private GoldenRunCaptureResult FinalizeCapture()
     {
@@ -2191,6 +2230,7 @@ public sealed class LeakMonitorEngine : IDisposable
             _acquisition.AxisLength = wl.Length;
             _acquisition.AxisStartNm = wl[0];
             _acquisition.AxisEndNm = wl[wl.Length - 1];
+            _acquisition.CalibratedAxis = _calibratedAxis;
         }
 
         var captured = _activeRun?.Acquisition;

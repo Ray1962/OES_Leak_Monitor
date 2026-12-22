@@ -118,6 +118,8 @@ public sealed class SpectrumReplaySource
 
     private FullRecording? _rec;
     private string? _path;
+    /// <summary>The calibration the recording's axis is on (its header); null for the factory axis.</summary>
+    private string? _calibration;
     private ReplayState _state = ReplayState.NoFile;
     private double _speed = 1;
 
@@ -165,11 +167,15 @@ public sealed class SpectrumReplaySource
                   ?? throw new InvalidDataException("Could not parse the spectrum CSV (unexpected format).");
         if (rec.FrameCount == 0 || rec.Wavelengths.Length == 0)
             throw new InvalidDataException("The spectrum CSV has no spectra to play back.");
+        string? calibration;
+        using (var header = new StreamReader(path))
+            calibration = RecordingAxis.CalibrationOf(header);
 
         lock (_gate)
         {
             _rec = rec;
             _path = path;
+            _calibration = calibration;
             _state = ReplayState.Ready;
             ResetPositionLocked();
         }
@@ -182,6 +188,7 @@ public sealed class SpectrumReplaySource
         {
             _rec = null;
             _path = null;
+            _calibration = null;
             _state = ReplayState.NoFile;
             ResetPositionLocked();
         }
@@ -357,6 +364,9 @@ public sealed class SpectrumReplaySource
     /// is carried over from the device frame — the exposure the recording was actually taken
     /// at is not in the CSV, which is why a Golden Run captured live will report an
     /// acquisition mismatch against replayed data.
+    /// A recording made on the calibrated axis replays as a <see cref="CalibratedSpectrumSample"/>
+    /// naming that calibration, so the engine measures it the way it measured it live — without
+    /// wavelength corrections (#166) — and a recording of the replay says the same axis.
     /// </summary>
     private SpectrumSample BuildFrameLocked(int i, SpectrumSample raw)
     {
@@ -364,16 +374,28 @@ public sealed class SpectrumReplaySource
         var intensities = new float[src.Length];
         Array.Copy(src, intensities, src.Length);
 
-        return new SpectrumSample
-        {
-            Timestamp       = _frameEpoch.AddSeconds(_rec.ElapsedSec[i]),
-            Wavelengths     = _rec.Wavelengths,
-            Intensities     = intensities,
-            IntegrationTime = raw.IntegrationTime,
-            AverageCount    = raw.AverageCount,
-            SerialNumber    = raw.SerialNumber,
-            IsSimulated     = true,
-        };
+        return _calibration is null
+            ? new SpectrumSample
+            {
+                Timestamp       = _frameEpoch.AddSeconds(_rec.ElapsedSec[i]),
+                Wavelengths     = _rec.Wavelengths,
+                Intensities     = intensities,
+                IntegrationTime = raw.IntegrationTime,
+                AverageCount    = raw.AverageCount,
+                SerialNumber    = raw.SerialNumber,
+                IsSimulated     = true,
+            }
+            : new CalibratedSpectrumSample
+            {
+                Timestamp       = _frameEpoch.AddSeconds(_rec.ElapsedSec[i]),
+                Wavelengths     = _rec.Wavelengths,
+                Intensities     = intensities,
+                IntegrationTime = raw.IntegrationTime,
+                AverageCount    = raw.AverageCount,
+                SerialNumber    = raw.SerialNumber,
+                IsSimulated     = true,
+                WavelengthCalibration = _calibration,
+            };
     }
 
     private void ResetPositionLocked()

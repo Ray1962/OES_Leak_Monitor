@@ -192,6 +192,8 @@ different units and are not comparable.
 **Correction (wavelength)**:
 An additive offset applied to a catalog line's wavelength to follow axis drift. It is a
 property of the line, so correcting it once re-aligns every place that line is used.
+Corrections follow the **factory** wavelength axis: frames on a published calibrated axis
+(see `applyWavelengthCalibration`) are measured without them.
 
 **User line**:
 A site's own emission line, layered over the fixed built-in catalog. It always carries a

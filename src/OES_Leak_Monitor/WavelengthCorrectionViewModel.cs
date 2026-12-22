@@ -170,6 +170,24 @@ public sealed class WavelengthCorrectionViewModel : INotifyPropertyChanged
         }
     }
 
+    private string _axisStatus = AxisStatusText(calibrationOn: false, calibration: null);
+    /// <summary>Whether the corrections below are applied right now: they follow the factory axis (#166).</summary>
+    public string AxisStatus { get => _axisStatus; private set => Set(ref _axisStatus, value); }
+
+    /// <summary>Updates <see cref="AxisStatus"/>; the host calls it when the device's calibration decision changes.</summary>
+    public void ShowAxis(bool calibrationOn, string? calibration) => AxisStatus = AxisStatusText(calibrationOn, calibration);
+
+    /// <summary>The <see cref="AxisStatus"/> line for the switch and the calibration the frames are on (null: factory axis).</summary>
+    public static string AxisStatusText(bool calibrationOn, string? calibration) =>
+        calibration is not null
+            ? $"Frames are on the calibrated wavelength axis {calibration}. These corrections follow the " +
+              "factory axis and are not applied."
+            : calibrationOn
+                ? "Wavelength calibration is on, but the frames are on the factory axis (see the device's " +
+                  "status line for why), so these corrections apply."
+                : "Wavelength calibration is off (applyWavelengthCalibration in settings.json): frames are on " +
+                  "the factory axis and these corrections apply.";
+
     private string _statusMessage = "Add a per-line wavelength correction, then Save.";
     public string StatusMessage { get => _statusMessage; private set => Set(ref _statusMessage, value); }
 
