@@ -1413,11 +1413,11 @@ EAP 提供 S1～S7 之後：填入編號（或按 `Read ids from EAP` → `Use t
 - `prefix` — Configuration 裡設的 File Prefix。重播期間前面會再加上 `SIM`，例如 `SIMP`（見 §6.8）
 - `tag` — `OES1`（強度檔）、`Ratio`（比值檔）或 `Batch`（批次摘要）
 - `MMddHHmmss` — session 起始時間（**年份由上層資料夾還原**）
-- `_N` — 續檔序號。三種情況會產生：**(a)** 單檔超過記憶體預算；**(b)** 存檔途中**光譜波長軸改變**（重新套用擷取參數、裝置重連），此時舊檔關閉、以新的波長軸開新檔，Logs 分頁會留下一筆 `SpectrumAxisChanged` 警告；**(c)** 存檔途中**積分時間改變**，此時舊檔關閉、接續寫入新檔，Logs 分頁會留下一筆 `IntegrationTimeChanged` 警告。一個錄製檔只會有一種積分時間，各自的 `.acq.json` 記的是該檔自己的積分時間
+- `_N` — 續檔序號。三種情況會產生：**(a)** 單檔超過記憶體預算；**(b)** 存檔途中**光譜波長軸、儀器或校正改變**（重新套用擷取參數、裝置重連、接上另一台光譜儀，或從重播切到實機），此時舊檔關閉、以新的波長軸開新檔，Logs 分頁會留下一筆 `SpectrumAxisChanged` 警告。強度檔標頭第一格記著是哪一台：實機錄的是 `WaveLength[serial:<序號>]`，重播是 `WaveLength`；**(c)** 存檔途中**積分時間改變**，此時舊檔關閉、接續寫入新檔，Logs 分頁會留下一筆 `IntegrationTimeChanged` 警告。一個錄製檔只會有一種積分時間，各自的 `.acq.json` 記的是該檔自己的積分時間
 
 > 換檔只發生在強度檔 `P_OES1_*`（和它的 `.summary.csv`）。**比值檔 `P_Ratio_*` 不會因為積分時間改變而分檔**，前後兩段都寫在同一個檔裡。比值模式的比值大致不受積分時間影響，絕對強度模式的值則會整段跳一階。回看比值檔時，請對照 Logs 分頁的 `IntegrationTimeChanged` 時間點。
 
-> ⚠️ 看到 `SpectrumAxisChanged` 或 `IntegrationTimeChanged` 就代表這一爐的資料被切成**兩段不同取像條件**的檔案。若它是因為你改了曝光相關參數而產生，**請重錄 Golden Run** —— 舊基準線是在舊曝光條件下錄的。
+> ⚠️ 看到 `SpectrumAxisChanged` 或 `IntegrationTimeChanged` 就代表這一爐的資料被切成**兩段不同取像條件**的檔案。若它是因為你改了曝光相關參數、或換了一台光譜儀而產生，**請重錄 Golden Run** —— 舊基準線是在舊條件下錄的。從重播切到實機造成的 `SpectrumAxisChanged` 不必處理。
 
 ### 7.3 比值 CSV 格式
 
