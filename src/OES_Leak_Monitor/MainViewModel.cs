@@ -1925,9 +1925,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         var (condition, description, severity) = e.Reason switch
         {
+            // Since Core 0.1.15 this also covers a change of instrument or calibration on the same
+            // axis, e.g. from replay (simulated frames) to the spectrometer. The event does not say
+            // which, so the text names all three and what each asks of the operator.
             FileRollReason.SpectrumAxisChanged => ("SpectrumAxisChanged",
-                "Wavelength axis changed mid-save — continued into a new CSV with the new axis. " +
-                "If this followed a parameter change, re-capture the Golden Run.", LogSeverity.Warning),
+                "Wavelength axis, instrument or calibration changed mid-save — continued into a new CSV " +
+                "whose header names the new one. If this followed a parameter change or another " +
+                "spectrometer was connected, re-capture the Golden Run; after switching from replay " +
+                "to the spectrometer, nothing needs doing.", LogSeverity.Warning),
             // Core 0.1.11: one recording holds one exposure. Counts scale with integration time, so a
             // Golden Run from the old one no longer applies to absolute-intensity readings.
             FileRollReason.IntegrationTimeChanged => ("IntegrationTimeChanged",
